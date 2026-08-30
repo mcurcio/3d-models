@@ -12,4 +12,9 @@ export { assertHard, warnSoft, clampHoleTilts, faceTiltBounds } from './guardrai
 export { buildFeature, buildFeatureList } from './features.js';
 export { buildCleat, previewPair, arrayStrip } from './assembly.js';
 export { frenchCleat } from './engine.js';
-export { DEFAULT_VARIANT, defaultVariant } from './variants.js';
+export {
+  VARIANTS,
+  WALL_STANDARD, OBJECT_STANDARD, HEAVY_SHELF, PICTURE_FRAME, WALL_STANDARD_PRINTED,
+  frenchCleatWallStandard, frenchCleatObjectStandard, frenchCleatHeavyShelf,
+  frenchCleatPictureFrame, frenchCleatWallStandardPrinted,
+} from './variants.js';

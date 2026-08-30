@@ -84,3 +84,25 @@ future bead can ship `hookTip='radius'` first (single convex apex corner, the
 tractable case) via a per-corner cutter plus a `bevelYAt` arc branch; `plateFillet`
 needs a design note pinning the junction before implementation. `hookTip='chamfer'`,
 `returnLip`, `plateOverhang` and `mateClearance` all ship real in this pass.
+
+## TS-3 — variant builder naming diverges from architecture §2.8/§3.9 (authorized by the variants bead)
+
+The frozen architecture §2.8/§3.9 named the variant builders `wallStandard`,
+`objectStandard`, `heavyShelf`, `pictureFrame`, `wallStandardPrinted`, re-exported
+verbatim, and typed `VARIANTS` as a name → `Partial<FrenchCleatParams>` preset map.
+The variants-implementation bead instead specified `frenchCleat`-prefixed names
+(`frenchCleatWallStandard`, …, `frenchCleatWallStandardPrinted`) and a `VARIANTS`
+registry as name → builder **fn**. Shipped per the bead instruction (the direct,
+later spec) — the `frenchCleat*` prefix is unambiguous against the bare-noun
+framework helpers, and name→fn is the enumerable form the per-asset model wrappers
+consume. The sparse presets are still exported as `const`s (`WALL_STANDARD`,
+`OBJECT_STANDARD`, `HEAVY_SHELF`, `PICTURE_FRAME`, `WALL_STANDARD_PRINTED`) so the
+name→params data is not lost. Ported profile values (full v1 sets, not the §2.8
+one-key sketch): wall-standard = {length 100, cleatThickness 14, bevelAngle 45,
+plateHeight 16, screwSpec M4, holesPerRail 3, edgeMargin 10}; object-standard +=
+{verticalHoles true, verticalCount 0}; heavy-shelf += {cleatThickness 18,
+plateHeight 20, screwSpec M6, holesPerRail 5}; picture-frame += {length 60,
+cleatThickness 8, plateHeight 12, screwSpec M3, holesPerRail 2, edgeMargin 8};
+wall-standard-printed += {mateClearance 0.2, holeClearance 0.2}. The tracer-era
+`DEFAULT_VARIANT`/`defaultVariant` exports were removed (superseded); the base
+`src/models/french-cleat.ts` `main` now renders pure engine `DEFAULTS`.
