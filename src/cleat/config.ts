@@ -62,6 +62,15 @@ export function resolveConfig(params: FrenchCleatParams): ResolvedConfig {
 
   const cleatThickness = Number(p.cleatThickness);
   const bevelAngle = Number(p.bevelAngle);
+  // HARD guardrail: the bevel is a right-triangle rise, so the angle must be strictly
+  // inside (0, 90). At 90° tan explodes (hookRise → ∞); at ≤0 the hook has no rise.
+  // The panel caption advertises 1..89 — enforce the open interval that keeps tan finite.
+  if (!(bevelAngle > 0 && bevelAngle < 90)) {
+    throw new Error(
+      `resolveConfig: bevelAngle ${bevelAngle} is out of range — must be within (0, 90) ` +
+      `exclusive (panel range 1..89); bevelAngle 90 makes tan(bevel) explode`,
+    );
+  }
   const plateHeight = Number(p.plateHeight);
   const length = Number(p.length);
   const fn = Math.max(3, Math.floor(Number(p.fn)) || 48);

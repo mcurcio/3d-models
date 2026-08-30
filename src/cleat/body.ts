@@ -19,22 +19,11 @@
 
 import modeling from '@jscad/modeling';
 import type { Geom3 } from '@jscad/modeling/src/geometries/geom3';
-import type { Geom2 } from '@jscad/modeling/src/geometries/geom2';
 import type { ResolvedConfig } from './params.js';
+import { EPS, extrudeSection } from './csg.js';
 
-const { polygon } = modeling.primitives;
-const { extrudeLinear } = modeling.extrusions;
 const { union, subtract } = modeling.booleans;
 const { translate } = modeling.transforms;
-
-const EPS = 0.1;   // face overshoot so cut faces are clean
-
-type Pt2 = [number, number];
-
-/** Extrude a CCW XY cross-section along +Z by `length`. */
-function extrudeSection(points: Pt2[], length: number): Geom3 {
-  return extrudeLinear({ height: length }, polygon({ points }) as Geom2);
-}
 
 /**
  * The trapezoid, plate step (pt ≷ t), returnLip rib, plateOverhang and hookTip

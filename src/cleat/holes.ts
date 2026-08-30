@@ -23,6 +23,7 @@ import type { Geom3 } from '@jscad/modeling/src/geometries/geom3';
 import type { Geom2 } from '@jscad/modeling/src/geometries/geom2';
 import type { Face, ResolvedConfig, ResolvedHole } from './params.js';
 import { faceThroughSpan, orientTool, resolveFacePlacement } from './faces.js';
+import { EPS } from './csg.js';
 
 const { cylinder, cylinderElliptic, circle } = modeling.primitives;
 const { extrudeLinear } = modeling.extrusions;
@@ -30,7 +31,6 @@ const { hull } = modeling.hulls;
 const { union } = modeling.booleans;
 const { translate, rotateX, rotateY, mirrorZ } = modeling.transforms;
 
-const EPS = 0.1;   // face overshoot so cut faces are clean
 const DEG = Math.PI / 180;
 
 const OPPOSITE_FACE: Partial<Record<Face, Face>> = {

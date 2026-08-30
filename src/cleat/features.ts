@@ -20,33 +20,14 @@
 
 import modeling from '@jscad/modeling';
 import type { Geom3 } from '@jscad/modeling/src/geometries/geom3';
-import type { Geom2 } from '@jscad/modeling/src/geometries/geom2';
 import type { Face, FeatureSpec, FrenchCleatParams, ResolvedConfig } from './params.js';
 import { orientTool, resolveFacePlacement } from './faces.js';
+import { EPS, extrudeSection } from './csg.js';
+import { autoFracs } from './spacing.js';
 
-const { polygon, cylinder } = modeling.primitives;
-const { extrudeLinear } = modeling.extrusions;
+const { cylinder } = modeling.primitives;
 const { union } = modeling.booleans;
 const { translate } = modeling.transforms;
-
-const EPS = 0.1;   // surface overshoot / weld bite
-
-type Pt2 = [number, number];
-
-/** Extrude a CCW XY cross-section along +Z by `length`. */
-function extrudeSection(points: Pt2[], length: number): Geom3 {
-  return extrudeLinear({ height: length }, polygon({ points }) as Geom2);
-}
-
-/** n evenly-spaced fractions (0..1) between the two margins; n<=1 centers at 0.5.
- *  Local copy (kept off the generators.ts sibling to respect the frozen DAG). */
-function autoFracs(n: number, len: number, margin: number): number[] {
-  if (n <= 1) return [0.5];
-  const span = len - 2 * margin;
-  const out: number[] = [];
-  for (let i = 0; i < n; i++) out.push((margin + i * span / (n - 1)) / len);
-  return out;
-}
 
 /**
  * Build a feature into `{ add, cut }`. endStop tabs / restLip shelf / alignment nubs

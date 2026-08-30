@@ -23,15 +23,7 @@ import type {
 } from './params.js';
 import { resolveHoleScrew } from './config.js';
 import { faceExtent } from './faces.js';
-
-/** n evenly-spaced fractions (0..1) between the two margins; n<=1 centers at 0.5. */
-function autoFracs(n: number, len: number, margin: number): number[] {
-  if (n <= 1) return [0.5];
-  const span = len - 2 * margin;
-  const out: number[] = [];
-  for (let i = 0; i < n; i++) out.push((margin + i * span / (n - 1)) / len);
-  return out;
-}
+import { autoFracs } from './spacing.js';
 
 /**
  * Fractions placed by mm `pitch` from `margin` up to len-margin (count derived from
@@ -48,9 +40,16 @@ function fixedFracs(len: number, margin: number, pitch: number): number[] {
 /**
  * Merge a generator's `hole` override onto a concrete (u,v) → a ResolvedHole.
  *
+ * The override is SPREAD over the common-field surface (like the explicit-hole path
+ * in buildSchedule), so no override field can be silently dropped — a newly-added
+ * `HoleCommon` field (e.g. `units`, `headFace`, `holeClearance`) flows through
+ * automatically instead of needing a matching line here (errata TS-5). The required
+ * frozen fields (face/u/v/units/depth/type/tilt/screw) are then written explicitly so
+ * they always resolve, and `ov.units` is honored (falls back to the caller's default).
+ *
  * NOTE: the frozen `HoleOverride = Partial<Omit<HoleSpec, 'u'|'v'|'face'>>` collapses
  * over the union (Omit does not distribute) to the COMMON fields only, so a generator
- * override carries type/depth/tilt/screw but NO type-specific geometry (bigD,
+ * override carries type/depth/tilt/screw/units but NO type-specific geometry (bigD,
  * slotLength, …). Generator-produced holes are therefore plain / counterbore /
  * countersink; rich hole types come through the explicit `holes[]` list. This is the
  * frozen contract and matches v1's panel generators (all counterbore).
@@ -59,19 +58,17 @@ function makeGenHole(
   geom: ResolvedConfig, face: HoleSpec['face'], ov: HoleOverride, u: number, v: number, units: Units,
 ): ResolvedHole {
   const type: HoleType = (ov.type as HoleType | undefined) ?? 'counterbore';
-  const depth = ov.depth ?? 'through';
   return {
+    ...ov,
     face,
     u,
     v,
-    units,
-    depth,
+    units: ov.units ?? units,
+    depth: ov.depth ?? 'through',
     type,
     tiltU: ov.tiltU ?? 0,
     tiltV: ov.tiltV ?? 0,
     screw: resolveHoleScrew(geom, ov),
-    ...(ov.holeClearance != null ? { holeClearance: ov.holeClearance } : {}),
-    ...(ov.headFace != null ? { headFace: ov.headFace } : {}),
   };
 }
 

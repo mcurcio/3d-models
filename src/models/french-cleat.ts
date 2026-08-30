@@ -28,18 +28,36 @@ export function main(params: FrenchCleatParams = {}): Geom3 {
 
 export default main;
 
-interface ParameterDefinition {
+/** A section header row (its `name` is a label, not a param). */
+interface GroupDefinition {
   name: string;
-  type: string;
+  type: 'group';
+  caption: string;
+}
+
+/**
+ * A numeric scalar control. Its `name` is bound to `keyof FrenchCleatParams`, so a
+ * param rename (or a typo) is a COMPILE error here rather than silent panel drift —
+ * the panel can only expose knobs the engine actually reads.
+ */
+interface ControlDefinition {
+  name: keyof FrenchCleatParams;
+  type: 'number';
   initial?: number;
   caption: string;
 }
+
+type ParameterDefinition = GroupDefinition | ControlDefinition;
 
 /**
  * Scalar-only viewer controls, grouped by the v1 panel groups. Choice knobs
  * (screwSpec/hookTip) and booleans (backRow/verticalHoles/endStop/previewPair)
  * and the structured lists have no numeric-scalar representation and are omitted
  * — they are driven in code, matching the v1 panel↔JSON split.
+ *
+ * `endStopHeight` is a numeric scalar but is intentionally omitted: it is inert
+ * unless the code-driven boolean `endStop` is true (which the panel cannot toggle),
+ * so exposing it alone would be a control that does nothing in the default build.
  */
 export const getParameterDefinitions = (): ParameterDefinition[] => [
   { name: 'grpDimensions', type: 'group', caption: 'Dimensions' },
