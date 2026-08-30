@@ -8,6 +8,8 @@
  *        back row, vertical holes) from the scalar params, expand ALL generators in
  *        declared order (so a later generator can midpointsOf an earlier one), then
  *        append the explicit holes[] verbatim. Generators never replace explicit holes.
+ *        holesPerRail:0 suppresses the synthesized front (and back) row, so a profile
+ *        can define its own holes[]/generators[] exclusively.
  *
  * Cross-axis seat (errata TS-1): a row varying along `u` seats at v = gen.seatV
  * (default face center 0.5); the synthesized front/back rows pass seatV = rowVFrac
@@ -147,6 +149,11 @@ export function expandGenerator(
  * injected as the front/back rows' tiltV (C3). (2) append structured.generators;
  * expand ALL in declared order. (3) append structured.holes verbatim (defaults
  * merged, screw resolved). Generators never replace explicit holes.
+ *
+ * holesPerRail:0 suppresses the synthesized front (and back) row, letting a profile
+ * define its own holes[]/generators[] exclusively (NaN still falls back to 3). Note
+ * that verticalHoles with verticalCount:0 midpointsOf the 'front-row' generator, so
+ * enabling it while the front row is suppressed will throw a clear ref error.
  */
 export function buildSchedule(
   geom: ResolvedConfig,
@@ -156,7 +163,8 @@ export function buildSchedule(
   const expandedByName = new Map<string, ResolvedHole[]>();
   const holes: ResolvedHole[] = [];
 
-  const perRail = Math.max(1, Math.floor(Number(params.holesPerRail ?? 3)) || 3);
+  const perRailRaw = Math.floor(Number(params.holesPerRail ?? 3));
+  const perRail = Number.isFinite(perRailRaw) ? Math.max(0, perRailRaw) : 3;
   const edgeMargin = Number(params.edgeMargin) || 0;
   const screwTilt = Number(params.screwTilt) || 0;
   const verticalCount = Math.max(0, Math.floor(Number(params.verticalCount)) || 0);
@@ -165,12 +173,16 @@ export function buildSchedule(
   const rowVFrac = geom.height > 0 ? (geom.plateHeight * 0.5) / geom.height : 0.5;
 
   const gens: GeneratorSpec[] = [];
-  gens.push({
-    name: 'front-row', face: 'front', mode: 'row', count: perRail, dir: 'u',
-    marginU: edgeMargin, seatV: rowVFrac,
-    hole: { type: 'counterbore', tiltV: screwTilt },
-  });
-  if (params.backRow) {
+  // holesPerRail:0 suppresses the synthesized front (and back) row entirely, so a
+  // profile can define its own holes/generators exclusively (see the docblock).
+  if (perRail >= 1) {
+    gens.push({
+      name: 'front-row', face: 'front', mode: 'row', count: perRail, dir: 'u',
+      marginU: edgeMargin, seatV: rowVFrac,
+      hole: { type: 'counterbore', tiltV: screwTilt },
+    });
+  }
+  if (params.backRow && perRail >= 1) {
     gens.push({
       name: 'back-row', face: 'back', mode: 'row', count: perRail, dir: 'u',
       marginU: edgeMargin, seatV: rowVFrac,

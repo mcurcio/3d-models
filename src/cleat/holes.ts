@@ -5,7 +5,12 @@
  * Each tool is built in the face-local frame (drill axis = local +Z into material
  * from the surface at z = 0), applies holeClearance, overshoots the surface by EPS,
  * and lengthens the through bore by 1/(cos tiltU·cos tiltV) so a tilted bore still
- * clears the far surface. Then the FROZEN handling runs:
+ * clears the far surface. Counterbore/countersink head recesses are TILT-AWARE:
+ * a coaxial recess in a tilted hole only opens on its down-slope half at the face,
+ * so it is enlarged along the drill axis by extra = headR·tan A (cos A = cos tiltU·
+ * cos tiltV) — the full head opening breaches the face (insertable) and the seated
+ * head sits flush-or-below. At tilt 0, extra = 0 (exact no-op). Then the FROZEN
+ * handling runs:
  *   - v2 rotate* take RADIANS (v1 spec is degrees) — convert at the boundary.
  *   - headFace naming the OPPOSITE face reflects the tool about z = span/2 (mirrorZ)
  *     so the recess/cone/slot-head/pocket moves to the exit end.
@@ -70,11 +75,34 @@ export function buildHoleTool(geom: ResolvedConfig, hole: ResolvedHole): Geom3 {
   const lenScale = 1 / Math.max(0.1, cU * cV);
   const throughLen = (span + 2 * EPS) * lenScale;
 
+  // Tilt-aware recess sizing. The drill axis makes angle A with the face normal
+  // (local +Z), cos A = cos(tiltU)·cos(tiltV). A coaxial head recess in a tilted
+  // hole only opens on its down-slope half at the face, so the face opening is
+  // smaller than the head (head can't be inserted) and the head's up-slope corner
+  // pokes above the face. Enlarging the recess along the drill axis by
+  // extra = headR·tan A makes the FULL head cross-section breach the face (the
+  // outer end clears the face → face-plane cut is the full head opening, insertable)
+  // and drops the seated head to at/below the face (flush-or-below). At tilt 0,
+  // tan A = 0 → extra = 0, an exact no-op (see recessTilt).
+  const cosA = Math.max(1e-6, cU * cV);
+  const tanA = Math.sqrt(Math.max(0, 1 - cosA * cosA)) / cosA;
+  const headExtra = headR * tanA;
+
   // Local-frame primitives. v2 cylinder is centered, so shift to run z = -EPS..h-EPS.
   const bore = (r: number): Geom3 =>
     translate([0, 0, throughLen / 2 - EPS], cylinder({ radius: r, height: throughLen, segments: fn }));
   const recess = (r: number, depth: number): Geom3 =>
     translate([0, 0, (depth + EPS) / 2 - EPS], cylinder({ radius: r, height: depth + EPS, segments: fn }));
+  // Recess enlarged along the drill axis for tilt: full head opening breaches the
+  // face (insertable) and the seated head sits flush-or-below (see header note).
+  // At tilt 0 (headExtra = 0) this reduces exactly to `recess`: zOut = -EPS,
+  // zIn = depth, same center and height.
+  const recessTilt = (r: number, depth: number): Geom3 => {
+    const zOut = -(headExtra + EPS);
+    const zIn = depth + headExtra;
+    const h = zIn - zOut;
+    return translate([0, 0, (zOut + zIn) / 2], cylinder({ radius: r, height: h, segments: fn }));
+  };
   // 2D-capsule (racetrack) cross-section extruded along the drill axis. hull of two
   // 2D circles → Geom2, then extrudeLinear; shifted so it runs z = -EPS..h-EPS.
   const capsule = (
@@ -94,8 +122,9 @@ export function buildHoleTool(geom: ResolvedConfig, hole: ResolvedHole): Geom3 {
       tool = bore(shankR);
       break;
     case 'counterbore':
-      // Shank bore + flat cylindrical head recess.
-      tool = union(bore(shankR), recess(headR, headDepth));
+      // Shank bore + flat cylindrical head recess (tilt-aware: full head opening
+      // breaches the face and the seated head sits flush-or-below).
+      tool = union(bore(shankR), recessTilt(headR, headDepth));
       break;
     case 'countersink': {
       // Conical head recess: cone from ~headR at the surface down to shankR at
@@ -107,8 +136,14 @@ export function buildHoleTool(geom: ResolvedConfig, hole: ResolvedHole): Geom3 {
       const coneDepth = tan > 1e-6 ? (headR - shankR) / tan : headDepth;
       const rTop = headR + EPS * tan;   // radius where the cone breaches the surface (z = -EPS)
       const coneH = coneDepth + EPS;
+      // Tilt-aware: shift the cone inward by headExtra so its rim seats at
+      // z = headExtra (below the face on the up-slope side, flush-or-below), and
+      // add an outward clearance cylinder (radius rTop, z = -(headExtra+EPS)..
+      // headExtra) so the full rim opening breaches the face (insertable). At tilt 0
+      // (headExtra = 0) the cone is unshifted and the clearance cylinder degenerates
+      // to a -EPS..0 disk, matching the current untilted countersink.
       const cone = translate(
-        [0, 0, coneH / 2 - EPS],
+        [0, 0, coneH / 2 - EPS + headExtra],
         cylinderElliptic({
           height: coneH,
           startRadius: [rTop, rTop],
@@ -116,7 +151,13 @@ export function buildHoleTool(geom: ResolvedConfig, hole: ResolvedHole): Geom3 {
           segments: fn,
         }),
       );
-      tool = union(bore(shankR), cone);
+      const czOut = -(headExtra + EPS);
+      const czIn = headExtra;
+      const clearance = translate(
+        [0, 0, (czOut + czIn) / 2],
+        cylinder({ radius: rTop, height: czIn - czOut, segments: fn }),
+      );
+      tool = union(bore(shankR), cone, clearance);
       break;
     }
     case 'keyhole': {
