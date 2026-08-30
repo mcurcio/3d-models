@@ -2,7 +2,24 @@
 
 Append-only. Findings where the frozen TS architecture disagreed with reality.
 
-## TS-1 — front-row mid-plate `v`-seat has no channel in the frozen types
+## TS-1 — front-row mid-plate `v`-seat has no channel in the frozen types — RESOLVED
+
+**Resolution (generator/feature bead).** Added `seatV?: number` to `GeneratorCommon`
+in `params.ts` (the option the original erratum named). It is the cross-axis
+(v-fraction) seat for the generated holes; `expandGenerator` threads it in for a row
+varying along `u` and for the `midpointsOf` holes (a row along `v` seats at `u = 0.5`;
+a `grid` ignores it, filling `v` via `countV`). `buildSchedule` now passes
+`seatV = rowVFrac = plateHeight·0.5 / height` on the synthesized front/back rows, so
+the v1 mid-plate seat is reproduced (verified: default front row lands at Y = 8 mm =
+plateHeight/2, on the flat plate band / on stock). This is the authorized
+frozen-interface revision; the discriminated unions stay coherent and typecheck-clean.
+Because `Omit<HoleSpec, …>` collapses over the union to the common fields only, a
+generator `hole` override still cannot carry type-specific geometry (bigD/slotLength/
+…), so generator-produced holes remain plain/counterbore/countersink — rich hole types
+come through the explicit `holes[]` list (matches v1's all-counterbore panel generators).
+
+### Original finding
+
 
 `docs/french-cleat-ts-architecture.md` §2.3 freezes
 `HoleOverride = Partial<Omit<HoleSpec, 'u' | 'v' | 'face'>>` and the `row`

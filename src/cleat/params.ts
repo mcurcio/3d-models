@@ -72,6 +72,16 @@ interface GeneratorCommon {
   marginU?: number;
   marginV?: number;
   hole?: HoleOverride;   // row geometry (type/depth/tilt/screw + type-specific)
+  /**
+   * Cross-axis seat (v-fraction) for the generated holes (errata TS-1 resolution).
+   * The frozen `HoleOverride` Omits `u`/`v`, so a row/grid/midpointsOf generator had
+   * no channel to seat its holes on the cross axis — but v1 seats the front/back
+   * screw row MID-PLATE (`rowVFrac = plateHeight·0.5 / height`) via a cross-axis `v`.
+   * `seatV` restores that seat explicitly. Applies where a row varies along `u`
+   * (its cross axis is `v`), to the midpoints holes, and is ignored by a `grid`
+   * (which fills `v` via `countV`). Default: face center (0.5).
+   */
+  seatV?: number;
 }
 
 /** Discriminated union over the 4 generator modes (frozen). */

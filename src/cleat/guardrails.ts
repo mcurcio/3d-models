@@ -44,9 +44,8 @@ export function clampHoleTilts(geom: ResolvedConfig, holes: ResolvedHole[]): Res
 }
 
 /**
- * HARD checks (throw): (0) non-finite u/v FIRST (E5); (1) bad headFace; (2) off-face
- * frac/mm; (3) off-stock (pointOnStock, E2/E3). The stepped-front plate-band guard
- * (E7) is a later bead.
+ * HARD checks (throw): (0) non-finite u/v FIRST (E5); (1) bad headFace; (2) stepped
+ * front plate-band hole (E7); (3) off-face frac/mm; (4) off-stock (pointOnStock, E2/E3).
  */
 export function assertHard(
   geom: ResolvedConfig, holes: ResolvedHole[], _features: FeatureSpec[],
@@ -69,7 +68,24 @@ export function assertHard(
       );
     }
 
-    // (2) off-face frac/mm.
+    // (2) Stepped-plate desync guard (errata E7). When plateThickness != cleatThickness
+    // the FRONT surface is stepped at Y = plateHeight: the plate-band front sits at
+    // X = plateThickness while resolveFacePlacement / pointOnStock / the through span
+    // all model 'front' as the single plane X = cleatThickness. A front hole in the
+    // plate band would be mis-placed / mis-measured — reject it with an actionable message.
+    if (h.face === 'front' && geom.plateThickness !== geom.cleatThickness) {
+      const cy = resolveFacePlacement(geom, h.face, h.u, h.v, h.units).point[1];
+      if (cy <= geom.plateHeight + 1e-9) {
+        throw new Error(
+          `holes[${i}] on 'front' at Y=${cy.toFixed(2)}mm lies in the plate band, where ` +
+          `plateThickness (${geom.plateThickness}) != cleatThickness (${geom.cleatThickness}) ` +
+          `makes the front face stepped — front-band holes on a stepped plate are unsupported; ` +
+          `drill 'back'/'bottom', raise v above the plate, or set plateThickness = cleatThickness`,
+        );
+      }
+    }
+
+    // (3) off-face frac/mm.
     if (h.units === 'frac') {
       if (h.u < 0 || h.u > 1) throw new Error(`holes[${i}] u=${h.u} off '${h.face}', must be 0..1`);
       if (h.v < 0 || h.v > 1) throw new Error(`holes[${i}] v=${h.v} off '${h.face}', must be 0..1`);
@@ -90,16 +106,53 @@ export function assertHard(
   });
 }
 
-/** SOFT checks (console.warn). Tracer scope: report fired tilt clamps only. */
+/**
+ * SOFT checks (console.warn, build continues): (1) a thin-wall tilt clamp fired
+ * (recorded by clampHoleTilts); (2) two hole centers within shankD of each other
+ * (likely collision); (3) a head / pocket recess deeper than the local stock.
+ */
 export function warnSoft(
-  _geom: ResolvedConfig, holes: ResolvedHole[], _features: FeatureSpec[],
+  geom: ResolvedConfig, holes: ResolvedHole[], _features: FeatureSpec[],
 ): void {
   holes.forEach((h, i) => {
     if (h._clampedU) {
-      console.warn(`holes[${i}] tiltU ${h._clampedU.from}° clamped to ${h._clampedU.to.toFixed(1)}° on '${h.face}'`);
+      console.warn(`holes[${i}] tiltU ${h._clampedU.from}° clamped to ${h._clampedU.to.toFixed(1)}° (thin-wall bound on '${h.face}')`);
     }
     if (h._clampedV) {
-      console.warn(`holes[${i}] tiltV ${h._clampedV.from}° clamped to ${h._clampedV.to.toFixed(1)}° on '${h.face}'`);
+      console.warn(`holes[${i}] tiltV ${h._clampedV.from}° clamped to ${h._clampedV.to.toFixed(1)}° (thin-wall bound on '${h.face}')`);
+    }
+  });
+
+  // (2) Near-collision: any two centers closer than the larger of their shank Ø.
+  const pts = holes.map((h) => resolveFacePlacement(geom, h.face, h.u, h.v, h.units).point);
+  for (let i = 0; i < holes.length; i++) {
+    for (let j = i + 1; j < holes.length; j++) {
+      const a = pts[i];
+      const b = pts[j];
+      const hi = holes[i];
+      const hj = holes[j];
+      if (a == null || b == null || hi == null || hj == null) continue;
+      const d = Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+      const minD = Math.max(hi.screw.shankD, hj.screw.shankD);
+      if (d < minD) {
+        console.warn(`holes[${i}] and holes[${j}] centers ${d.toFixed(2)}mm apart (< shankD ${minD}mm) — likely collision`);
+      }
+    }
+  }
+
+  // (3) Recess deeper than the local stock at that face.
+  holes.forEach((h, i) => {
+    const span = faceThroughSpan(geom, h.face);
+    let recessDepth = 0;
+    if (h.type === 'counterbore' || h.type === 'slot' || h.type === 'countersink') {
+      recessDepth = h.screw.headDepth;
+    } else if (h.type === 'insert') {
+      recessDepth = h.insertDepth ?? 0;
+    } else if (h.type === 'captiveNut') {
+      recessDepth = (h.pocketDepth ?? 0) + (h.nutThickness ?? 0);
+    }
+    if (recessDepth > span) {
+      console.warn(`holes[${i}] recess depth ${recessDepth}mm exceeds local stock ${span.toFixed(2)}mm on '${h.face}'`);
     }
   });
 }

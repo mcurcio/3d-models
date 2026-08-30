@@ -1,7 +1,7 @@
 /**
- * Compose the cleat and the assembly wraps. Tracer scope: buildCleat = body −
- * hole tools (features are a later bead — non-empty features throw). previewPair /
- * arrayStrip are the frozen assembly helpers, exercised only when their params fire.
+ * Compose the cleat and the assembly wraps. buildCleat = body + feature adds −
+ * (hole tools ∪ feature cuts). previewPair / arrayStrip are the frozen assembly
+ * helpers, exercised only when their params fire.
  */
 
 import modeling from '@jscad/modeling';
@@ -9,21 +9,32 @@ import type { Geom3 } from '@jscad/modeling/src/geometries/geom3';
 import type { FeatureSpec, ResolvedConfig, ResolvedHole } from './params.js';
 import { buildCleatBody } from './body.js';
 import { buildHoleTool } from './holes.js';
+import { buildFeature } from './features.js';
 
 const { union, subtract } = modeling.booleans;
 const { rotateZ, translate } = modeling.transforms;
 
-/** body − (hole tools). Positive/negative features are a later bead. */
+/**
+ * body + feature adds − (hole tools ∪ feature cuts). Positive features (endStop /
+ * restLip / alignment nub) union onto the body before the holes and grooves are cut.
+ */
 export function buildCleat(
   geom: ResolvedConfig, holes: ResolvedHole[], features: FeatureSpec[],
 ): Geom3 {
-  if (features.length > 0) {
-    throw new Error(`buildCleat: features are not yet implemented (later bead); got ${features.length}`);
+  let body = buildCleatBody(geom);
+
+  const adds: Geom3[] = [];
+  const cuts: Geom3[] = [];
+  for (const f of features) {
+    const r = buildFeature(geom, f);
+    if (r.add) adds.push(r.add);
+    if (r.cut) cuts.push(r.cut);
   }
-  const body = buildCleatBody(geom);
-  if (holes.length === 0) return body;
-  const tools = holes.map((h) => buildHoleTool(geom, h));
-  return subtract(body, tools.length > 1 ? union(tools) : tools[0]!);
+  if (adds.length) body = union([body, ...adds]);
+
+  const subs = holes.map((h) => buildHoleTool(geom, h)).concat(cuts);
+  if (subs.length === 0) return body;
+  return subtract(body, subs.length > 1 ? union(subs) : subs[0]!);
 }
 
 /** The mating pair: THE SAME part rotated 180° about Z, offset +Y by interlock. */
