@@ -24,3 +24,46 @@ the `row`/`grid` generator arms (e.g. `seatV?: number` on `GeneratorCommon`, or
 re-admit `v` on the row arm) so the back-row / vertical-row synthesis can place a
 row where its head recess sits inside the plate band. This is a frozen-interface
 change and must go through a design revision, not a local edit.
+
+## TS-2 — E6 reconsidered in v2: `plateFillet` + `hookTip='radius'` stay DEFERRED
+
+The architecture (§5, E6) flagged true rounds as "now cheap in v2" via
+`expansions.offset` / `roundedRectangle`, and the hole/body extension task asked
+to ATTEMPT both in v2. Outcome after attempting: **both remain deferred (warn-not-
+built)** — implemented as `console.warn` in `buildCleatBody`, geometry unchanged
+(verified: `plateFillet:3` and `hookTip:'radius'` both produce a body byte-identical
+in bbox/volume to the default, so nothing is silently faked).
+
+Why the "cheap in v2" note does not hold here:
+
+1. **`offset({corners:'round'})` is not selective.** It is a morphological
+   open/close over the WHOLE cross-section polygon — it rounds every convex corner
+   of the same sign to the same radius and shifts every edge by the offset amount.
+   Both features need a *single named corner* rounded (the front-top apex for
+   `hookTip='radius'`; the plate↔hook junction for `plateFillet`) while the bottom
+   corners and the bevel stay sharp. `roundedRectangle` has the same all-corners
+   limitation. Neither expresses a one-corner fillet. The correct construction is a
+   per-corner cutter (`subtract(cornerTriangle, disk)` for a convex round; a
+   tangent-disk union for a concave fillet) — buildable, but not the cheap
+   primitive the note assumed.
+
+2. **The single-silhouette-authority contract (E6) doubles the work and the risk.**
+   `bevelYAt` in `faces.ts` is the one authority the off-stock guardrail
+   (`pointOnStock`/`assertHard`) tests against, so any rounded top must ALSO be
+   encoded as an ARC in `bevelYAt` (tangency math against an *arbitrary* `bevelAngle`,
+   not just 45°), and body + `bevelYAt` must agree. `hookTip='chamfer'` was tractable
+   because its silhouette is a straight line (`min(y, C-x)`); an arc is materially
+   harder and must stay in sync across the `returnLip` / `chamfer` / stepped-plate
+   combinations that already mutate the top profile.
+
+3. **`plateFillet` is additionally ambiguous in the default profile.** The base
+   cross-section (right trapezoid) is convex everywhere — there is no concave
+   plate↔hook corner to fill; a concave junction only appears under
+   `plateThickness > cleatThickness` (stepped back) or with `returnLip`. Choosing
+   where the fillet lands is a design decision, not just a geometry port.
+
+Disposition: keep both deferred behind a warn (v1 parity), no fake geometry. A
+future bead can ship `hookTip='radius'` first (single convex apex corner, the
+tractable case) via a per-corner cutter plus a `bevelYAt` arc branch; `plateFillet`
+needs a design note pinning the junction before implementation. `hookTip='chamfer'`,
+`returnLip`, `plateOverhang` and `mateClearance` all ship real in this pass.

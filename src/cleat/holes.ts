@@ -1,22 +1,32 @@
 /**
- * Subtractive hole tools. Tracer scope: the `counterbore` (shank bore ∪ flat head
- * recess) and its degenerate `plain` (shank only). The other 6 types are later
- * beads (they throw here) but the ResolvedHole type already fixes their shape.
+ * Subtractive hole tools for all 8 `type`s: plain, counterbore, countersink,
+ * keyhole, slot, captiveNut, insert, tapped.
  *
- * The FROZEN tilt/headFace handling is ported in full even though the tracer runs
- * tilt=0 / no headFace, so the (radians, non-commuting order, mid-plane mirror)
- * contract is locked in from the tracer:
+ * Each tool is built in the face-local frame (drill axis = local +Z into material
+ * from the surface at z = 0), applies holeClearance, overshoots the surface by EPS,
+ * and lengthens the through bore by 1/(cos tiltU·cos tiltV) so a tilted bore still
+ * clears the far surface. Then the FROZEN handling runs:
  *   - v2 rotate* take RADIANS (v1 spec is degrees) — convert at the boundary.
+ *   - headFace naming the OPPOSITE face reflects the tool about z = span/2 (mirrorZ)
+ *     so the recess/cone/slot-head/pocket moves to the exit end.
  *   - tilt order: rotateY(tiltV) THEN rotateX(tiltU), both before orientTool.
- *   - headFace naming the OPPOSITE face reflects the tool about z = span/2.
+ *     Non-commuting — do not reorder.
+ *
+ * v2 primitive substitutions vs v1: cylinder{r1,r2} → cylinderElliptic (countersink
+ * cone); CAG.circle + hull + .extrude → hull(circle, circle) (Geom2) + extrudeLinear
+ * (slot/keyhole capsule); hex nut → cylinder({segments:6}). v2 cylinder/cylinderElliptic
+ * are CENTERED on the origin, so each primitive is translated to run z = -EPS..h-EPS.
  */
 
 import modeling from '@jscad/modeling';
 import type { Geom3 } from '@jscad/modeling/src/geometries/geom3';
+import type { Geom2 } from '@jscad/modeling/src/geometries/geom2';
 import type { Face, ResolvedConfig, ResolvedHole } from './params.js';
 import { faceThroughSpan, orientTool, resolveFacePlacement } from './faces.js';
 
-const { cylinder } = modeling.primitives;
+const { cylinder, cylinderElliptic, circle } = modeling.primitives;
+const { extrudeLinear } = modeling.extrusions;
+const { hull } = modeling.hulls;
 const { union } = modeling.booleans;
 const { translate, rotateX, rotateY, mirrorZ } = modeling.transforms;
 
@@ -27,11 +37,19 @@ const OPPOSITE_FACE: Partial<Record<Face, Face>> = {
   front: 'back', back: 'front', top: 'bottom', bottom: 'top', endA: 'endB', endB: 'endA',
 };
 
+/** Require a numeric type-specific field, narrowing `number | undefined` → number. */
+function req(hole: ResolvedHole, field: keyof ResolvedHole): number {
+  const v = hole[field];
+  if (typeof v !== 'number' || !Number.isFinite(v)) {
+    throw new Error(`buildHoleTool: type '${hole.type}' requires numeric field '${String(field)}'`);
+  }
+  return v;
+}
+
 /**
- * Subtractive tool for a hole. Positions via resolveFacePlacement, builds in the
- * face-local frame (drill axis = local +Z into material), applies holeClearance,
- * overshoots the surface by EPS and lengthens the bore by 1/(cos tiltU·cos tiltV)
- * so a tilted bore still clears, then orients into world.
+ * Subtractive tool for a hole (all 8 types). Positions via resolveFacePlacement,
+ * builds in the face-local frame, applies the frozen headFace/tilt handling, then
+ * orients into world along the inward axis.
  */
 export function buildHoleTool(geom: ResolvedConfig, hole: ResolvedHole): Geom3 {
   const place = resolveFacePlacement(geom, hole.face, hole.u, hole.v, hole.units);
@@ -52,28 +70,120 @@ export function buildHoleTool(geom: ResolvedConfig, hole: ResolvedHole): Geom3 {
   const lenScale = 1 / Math.max(0.1, cU * cV);
   const throughLen = (span + 2 * EPS) * lenScale;
 
-  // Local-frame primitives: v2 cylinder is centered, so shift to run z = -EPS..h-EPS.
+  // Local-frame primitives. v2 cylinder is centered, so shift to run z = -EPS..h-EPS.
   const bore = (r: number): Geom3 =>
     translate([0, 0, throughLen / 2 - EPS], cylinder({ radius: r, height: throughLen, segments: fn }));
   const recess = (r: number, depth: number): Geom3 =>
     translate([0, 0, (depth + EPS) / 2 - EPS], cylinder({ radius: r, height: depth + EPS, segments: fn }));
+  // 2D-capsule (racetrack) cross-section extruded along the drill axis. hull of two
+  // 2D circles → Geom2, then extrudeLinear; shifted so it runs z = -EPS..h-EPS.
+  const capsule = (
+    r: number, ax: number, ay: number, bx: number, by: number, h: number,
+  ): Geom3 => {
+    const cap = hull(
+      circle({ center: [ax, ay], radius: r, segments: fn }),
+      circle({ center: [bx, by], radius: r, segments: fn }),
+    ) as Geom2;
+    return translate([0, 0, -EPS], extrudeLinear({ height: h }, cap));
+  };
 
   let tool: Geom3;
   switch (hole.type) {
     case 'plain':
+      // Straight bore, no recess.
       tool = bore(shankR);
       break;
     case 'counterbore':
+      // Shank bore + flat cylindrical head recess.
       tool = union(bore(shankR), recess(headR, headDepth));
       break;
-    default:
-      throw new Error(
-        `buildHoleTool: type '${hole.type}' is not yet implemented (tracer builds plain|counterbore only)`,
+    case 'countersink': {
+      // Conical head recess: cone from ~headR at the surface down to shankR at
+      // coneDepth (from the countersink half-angle), then the shank bore continues.
+      // v2 cylinderElliptic is centered; startRadius (bottom) = rTop, endRadius
+      // (top) = shankR, shifted so the wide end breaches the surface at z = -EPS.
+      const half = ((s.countersinkAngle || 90) / 2) * DEG;
+      const tan = Math.tan(half);
+      const coneDepth = tan > 1e-6 ? (headR - shankR) / tan : headDepth;
+      const rTop = headR + EPS * tan;   // radius where the cone breaches the surface (z = -EPS)
+      const coneH = coneDepth + EPS;
+      const cone = translate(
+        [0, 0, coneH / 2 - EPS],
+        cylinderElliptic({
+          height: coneH,
+          startRadius: [rTop, rTop],
+          endRadius: [shankR, shankR],
+          segments: fn,
+        }),
       );
+      tool = union(bore(shankR), cone);
+      break;
+    }
+    case 'keyhole': {
+      // Big entry bore → narrow throat capsule along `dir` (hang on a set screw,
+      // then slide so the shank rides the throat and the head is captured behind).
+      const bigD = req(hole, 'bigD');
+      const smallD = req(hole, 'smallD');
+      const throat = req(hole, 'throat');
+      const dir: [number, number] = hole.dir === 'u' ? [1, 0] : [0, 1];  // throat along +u or +v
+      const ex = dir[0] * throat, ey = dir[1] * throat;
+      const big = bore(bigD / 2);
+      const throatTool = capsule(smallD / 2, 0, 0, ex, ey, throughLen);
+      tool = union(big, throatTool);
+      break;
+    }
+    case 'slot': {
+      // Elongated (racetrack) bore of length slotLength along slotDir, with a
+      // matching racetrack head recess over the same footprint.
+      const slotLength = req(hole, 'slotLength');
+      const sdir: [number, number] = hole.slotDir === 'v' ? [0, 1] : [1, 0];
+      const hl = slotLength / 2;
+      const ax = sdir[0] * hl, ay = sdir[1] * hl;
+      const shankSlot = capsule(shankR, ax, ay, -ax, -ay, throughLen);
+      const headSlot = capsule(headR, ax, ay, -ax, -ay, headDepth + EPS);
+      tool = union(shankSlot, headSlot);
+      break;
+    }
+    case 'captiveNut': {
+      // Shank bore + an internal hex pocket (nut slides in). Hex circumradius
+      // R = acrossFlats/√3; pocket sits at pocketDepth, nutThickness tall.
+      const acrossFlats = req(hole, 'acrossFlats');
+      const nutThickness = req(hole, 'nutThickness');
+      const pocketDepth = req(hole, 'pocketDepth');
+      const R = acrossFlats / Math.sqrt(3);
+      const hex = translate(
+        [0, 0, pocketDepth + nutThickness / 2],
+        cylinder({ radius: R, height: nutThickness, segments: 6 }),
+      );
+      tool = union(bore(shankR), hex);
+      break;
+    }
+    case 'insert': {
+      // Shank bore + a wider counter-bore for a heat-set brass insert.
+      const insertD = req(hole, 'insertD');
+      const insertDepth = req(hole, 'insertDepth');
+      tool = union(bore(shankR), recess(insertD / 2, insertDepth));
+      break;
+    }
+    case 'tapped': {
+      // Pilot-diameter bore only (thread-forming); no clearance, no recess.
+      const pilotD = req(hole, 'pilotD');
+      tool = translate(
+        [0, 0, throughLen / 2 - EPS],
+        cylinder({ radius: pilotD / 2, height: throughLen, segments: fn }),
+      );
+      break;
+    }
+    default: {
+      const exhaustive: never = hole.type;
+      throw new Error(`buildHoleTool: unknown type '${String(exhaustive)}'`);
+    }
   }
 
   // headFace: a through hole whose headFace names the OPPOSITE face reflects the
-  // whole tool about z = span/2 so the recess moves to the exit end.
+  // whole tool about z = span/2 so the recess/cone/slot-head/pocket moves to the
+  // exit end (the original wall/object "heads on opposite faces" pattern). A blind
+  // hole ignores headFace (its recess is at the drilled surface by definition).
   if (hole.depth === 'through' && hole.headFace && hole.headFace === OPPOSITE_FACE[hole.face]) {
     tool = translate([0, 0, span / 2], mirrorZ(translate([0, 0, -span / 2], tool)));
   }
