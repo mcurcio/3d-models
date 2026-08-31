@@ -20,7 +20,7 @@ import { DEFAULTS, frenchCleat } from '../cleat/index.js';
 export {
   frenchCleatWallStandard, frenchCleatObjectStandard, frenchCleatHeavyShelf,
   frenchCleatPictureFrame, frenchCleatWallStandardPrinted,
-  frenchCleatBackVertical2in, frenchCleatFrontAngled4in, frenchCleatSideMount1in,
+  frenchCleatBackVertical8in, frenchCleatFrontAngled4in, frenchCleatSideMount1in,
   VARIANTS,
 } from '../cleat/index.js';
 

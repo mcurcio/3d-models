@@ -7,6 +7,9 @@
 
 import type { Face, FeatureSpec, ResolvedConfig, ResolvedHole } from './params.js';
 import { faceExtent, faceThroughSpan, pointOnStock, resolveFacePlacement } from './faces.js';
+import {
+  POCKET_DEFAULTS, pocketAxialPath, pocketExitPoint, pocketSeatDepth, pocketSideExitReachable,
+} from './pocket.js';
 
 const OPPOSITE_FACE: Partial<Record<Face, Face>> = {
   front: 'back', back: 'front', top: 'bottom', bottom: 'top', endA: 'endB', endB: 'endA',
@@ -25,6 +28,12 @@ export function faceTiltBounds(geom: ResolvedConfig, face: Face): { maxU: number
 /** Clamp tiltU/tiltV per-face; record _clampedU/_clampedV for warnSoft. */
 export function clampHoleTilts(geom: ResolvedConfig, holes: ResolvedHole[]): ResolvedHole[] {
   return holes.map((h) => {
+    // Clamp bypass (design §0/§3): the generic thin-wall faceTiltBounds heuristic caps
+    // front-face tiltV at atan((L/2)/t) = 39.8° here, but this type's side-exit is
+    // INTENTIONAL and validated instead by the HARD checks (3)-(4) in assertHard. Without
+    // this bypass the 60° tilt would be silently clamped to 39.8° and the variant could
+    // not build. The type-aware guarantee replaces the broad heuristic for this type only.
+    if (h.type === 'counterboreCountersink') return { ...h };
     const b = faceTiltBounds(geom, h.face);
     const out: ResolvedHole = { ...h };
     const tu = h.tiltU || 0;
@@ -103,6 +112,61 @@ export function assertHard(
         : `its center is above the bevel line ('${h.face}' is bevel-bounded here) — lower v, or use 'front'/'bevel'`;
       throw new Error(`holes[${i}] on '${h.face}' does not land on stock — ${hint}`);
     }
+
+    // Angled toe-screw HARD checks (design §3), scoped to this type only. These replace
+    // the thin-wall clamp bypassed above with construction/boot-time impossibility of the
+    // wrong-exit and blind-bore classes.
+    if (h.type === 'counterboreCountersink') {
+      const tol = 1e-6;
+      // (5) depth must be 'through' (auto-W). A numeric depth shorter than W_auto would
+      // make the "exit" a blind interior point that passes every other check — reject it
+      // so a too-short blind bore is UNREPRESENTABLE (top of the guarantee ladder).
+      if (h.depth !== 'through') {
+        throw new Error(
+          `holes[${i}] counterboreCountersink requires depth 'through' (auto-W) — a numeric ` +
+          `depth (${String(h.depth)}) is rejected; the axial path W is derived from geometry`,
+        );
+      }
+      // (1) compound tilt unsupported: the side-exit math assumes pure tiltV.
+      if ((h.tiltU || 0) !== 0) {
+        throw new Error(
+          `holes[${i}] counterboreCountersink tiltU=${h.tiltU}° must be 0 — compound tilt is ` +
+          `unsupported (pure tiltV toe screw only)`,
+        );
+      }
+      // (2) tiltV finite and non-zero: θ=0 gives no side deflection (bore exits the back).
+      if (typeof h.tiltV !== 'number' || !isFinite(h.tiltV) || h.tiltV === 0) {
+        throw new Error(
+          `holes[${i}] counterboreCountersink tiltV must be finite and non-zero (got ${h.tiltV}) — ` +
+          `a straight bore exits the back, not a side face`,
+        );
+      }
+      // (3) side-exit reachable: tan|tiltV| ≥ a/t. If false the bore blows out the back
+      // before the side face and W is invalid (boot-time impossibility of the wrong exit).
+      if (!pocketSideExitReachable(geom, h)) {
+        throw new Error(
+          `holes[${i}] counterboreCountersink tiltV=${h.tiltV}° is too shallow — the bore exits ` +
+          `the back (X=0) before the intended side face (need tan|tiltV| ≥ a/t)`,
+        );
+      }
+      // (4) exit lands ON a side face (endA Z≈0 or endB Z≈L) AND on real bevel-bounded
+      // stock. Closes both the blind-bore and the bevel-overshoot gaps the entry-only
+      // check (above) misses.
+      const exit = pocketExitPoint(geom, h);
+      const onSideFace = Math.abs(exit[2]) <= tol || Math.abs(exit[2] - geom.length) <= tol;
+      if (!onSideFace) {
+        throw new Error(
+          `holes[${i}] counterboreCountersink exit Z=${exit[2].toFixed(3)} does not land on a ` +
+          `side face (endA Z=0 or endB Z=${geom.length}) — it is a blind interior point`,
+        );
+      }
+      if (!pointOnStock(geom, exit)) {
+        throw new Error(
+          `holes[${i}] counterboreCountersink exit (${exit.map((n) => n.toFixed(1)).join(', ')}) is ` +
+          `off stock — above the bevel line on the trapezoidal end; lower v`,
+        );
+      }
+    }
   });
 }
 
@@ -150,9 +214,43 @@ export function warnSoft(
       recessDepth = h.insertDepth ?? 0;
     } else if (h.type === 'captiveNut') {
       recessDepth = (h.pocketDepth ?? 0) + (h.nutThickness ?? 0);
+    } else if (h.type === 'counterboreCountersink') {
+      // Seat sits at depth D; the cone adds coneDepth below it (design §3.7).
+      const clear = h.holeClearance ?? geom.holeClearance ?? 0;
+      const headR = h.screw.headD / 2;
+      const shankR = (h.screw.shankD + clear) / 2;
+      const tan = Math.tan(((h.screw.countersinkAngle || 90) / 2) * (Math.PI / 180));
+      const coneDepth = tan > 1e-6 ? (headR - shankR) / tan : h.screw.headDepth;
+      recessDepth = pocketSeatDepth(geom, h) + coneDepth;
     }
     if (recessDepth > span) {
       console.warn(`holes[${i}] recess depth ${recessDepth}mm exceeds local stock ${span.toFixed(2)}mm on '${h.face}'`);
+    }
+  });
+
+  // Angled toe-screw soft warnings (design §3.6/§3.8), scoped to this type.
+  holes.forEach((h, i) => {
+    if (h.type !== 'counterboreCountersink') return;
+    // (6) Seat flooring: if W − E < minDrill the seat can't deepen, so the tip protrudes
+    // more than `protrusion` mm. Drill access wins (brief) — warn, don't block.
+    const screwLen = h.screwLen ?? POCKET_DEFAULTS.screwLen;
+    const protrusion = h.protrusion ?? POCKET_DEFAULTS.protrusion;
+    const minDrill = h.minDrill ?? POCKET_DEFAULTS.minDrill;
+    const W = pocketAxialPath(geom, h);
+    if (W - (screwLen - protrusion) < minDrill) {
+      const actual = screwLen - (W - minDrill);
+      console.warn(
+        `holes[${i}] counterboreCountersink seat floored at minDrill ${minDrill}mm — tip ` +
+        `protrudes ${actual.toFixed(2)}mm (> nominal ${protrusion}mm); drill access wins`,
+      );
+    }
+    // (8) Front-skim: at θ>70° the bore runs just under the front face (thin residual
+    // wall) and the clamp bypass removes thin-wall protection here.
+    if (Math.abs(h.tiltV || 0) > 70) {
+      console.warn(
+        `holes[${i}] counterboreCountersink tiltV=${h.tiltV}° > 70° — the bore skims just under ` +
+        `the front face (thin residual wall); the thin-wall clamp is bypassed for this type`,
+      );
     }
   });
 }

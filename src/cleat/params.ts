@@ -18,7 +18,8 @@ export type Units = 'frac' | 'mm';
 
 export type HoleType =
   | 'plain' | 'counterbore' | 'countersink' | 'keyhole'
-  | 'slot' | 'captiveNut' | 'insert' | 'tapped';
+  | 'slot' | 'captiveNut' | 'insert' | 'tapped'
+  | 'counterboreCountersink';
 
 export type ScrewSpecName = 'custom' | 'M3' | 'M4' | 'M5' | 'M6' | '#6' | '#8' | '#10';
 
@@ -62,7 +63,16 @@ export type HoleSpec =
   | (HoleCommon & { type: 'slot';       slotLength: number; slotDir?: 'u' | 'v' })
   | (HoleCommon & { type: 'captiveNut'; acrossFlats: number; nutThickness: number; pocketDepth: number })
   | (HoleCommon & { type: 'insert';     insertD: number; insertDepth: number })
-  | (HoleCommon & { type: 'tapped';     pilotD: number });
+  | (HoleCommon & { type: 'tapped';     pilotD: number })
+  | (HoleCommon & {
+      type: 'counterboreCountersink';
+      /** Total screw length (mm). Default 19.05 (#8 × 3/4"). */
+      screwLen?: number;
+      /** Tip protrusion past the exit face into the frame (mm). Default 6.35 (1/4"). */
+      protrusion?: number;
+      /** Drill/driver-access floor for the counterbore depth D (mm). Default 10 (req #3). */
+      minDrill?: number;
+    });
 
 export type HoleOverride = Partial<Omit<HoleSpec, 'u' | 'v' | 'face'>>;
 
@@ -247,6 +257,9 @@ export interface ResolvedHole {
   insertD?: number;
   insertDepth?: number;
   pilotD?: number;
+  screwLen?: number;
+  protrusion?: number;
+  minDrill?: number;
   _clampedU?: { from: number; to: number };
   _clampedV?: { from: number; to: number };
 }

@@ -14,7 +14,7 @@
  */
 
 import type { Geom3 } from '@jscad/modeling/src/geometries/geom3';
-import type { FrenchCleatParams } from './params.js';
+import type { FrenchCleatParams, HoleSpec } from './params.js';
 import { frenchCleat } from './engine.js';
 
 /**
@@ -84,27 +84,48 @@ export const WALL_STANDARD_PRINTED: Partial<FrenchCleatParams> = {
 };
 
 /**
- * back-vertical-2in — 2" (50.8mm) wide, 18mm deep. Two counterbores stacked
- * VERTICALLY at mid-width through the BACK (mount) face. holesPerRail:0 suppresses
- * the default horizontal front row, so these two #8 holes are the ONLY holes.
- * plateHeight is raised to 30mm because the back face is only as tall as the plate
- * band — it must fit two stacked counterbores. Explicit mm placement is used: a
- * `dir:'v'` generator uses vLen=height (48mm) and would place the top hole above
- * the 30mm-tall back face, going off-stock.
+ * back-vertical-8in — 8" (203.2mm) wide, 18mm deep. #8 truss screws in vertical
+ * PAIRS, the pair repeated every 3/4" (19.05mm) along the length, boring straight
+ * FRONT-to-back: heads recessed on the front (tall) face, exiting the flat back
+ * face. Each hole is an explicit counterbore carrying headD:12, headDepth:6 (and
+ * NO per-hole screwSpec) so `resolveHoleScrew` resolves 'custom' with the shankD
+ * inherited from the #8 global (4.4mm) — a #8 shank with a 12mm-dia × 6mm-deep
+ * counterbore that recesses the wide truss head. holesPerRail:0 suppresses the
+ * default horizontal front row, so these pair holes are the ONLY holes.
+ * plateHeight is raised to 30mm because the back face — where the bores exit — is
+ * only as tall as the plate band; it must fit both stacked counterbores (v:8/v:22).
+ * Explicit mm placement is used: a `dir:'v'` generator uses vLen=height (48mm) and
+ * would place the top hole above the 30mm-tall back face, going off-stock.
  */
-export const BACK_VERTICAL_2IN: Partial<FrenchCleatParams> = {
-  length: 50.8,          // 2" wide
+const BV8_PITCH = 25.4 * 0.75;   // 19.05mm = 3/4"
+const BV8_MIN_MARGIN = 12;       // head radius 6mm + clearance so heads don't overhang the ends
+const BV8_PAIR_V = [8, 22];      // vertical pair heights (mm) — unchanged from the 2in model
+
+function backVertical8inHoles(length: number): HoleSpec[] {
+  // centered uniform pitch along the length (u); vertical pair (v) at each u.
+  const span = Math.floor((length - 2 * BV8_MIN_MARGIN) / BV8_PITCH) * BV8_PITCH;
+  const start = (length - span) / 2;
+  const n = Math.round(span / BV8_PITCH) + 1;
+  const holes: HoleSpec[] = [];
+  for (let i = 0; i < n; i++) {
+    const u = start + i * BV8_PITCH;
+    for (const v of BV8_PAIR_V) {
+      holes.push({ face: 'front', u, v, units: 'mm', type: 'counterbore', headD: 12, headDepth: 6 });
+    }
+  }
+  return holes;
+}
+
+export const BACK_VERTICAL_8IN: Partial<FrenchCleatParams> = {
+  length: 203.2,         // 8" wide
   cleatThickness: 18,    // depth
   bevelAngle: 45,
   plateHeight: 30,       // tall enough that both through-bores exit on the flat back face
   holesPerRail: 0,       // suppress synthesized front row
   screwSpec: '#8',
-  // Two screws, one above the other, boring straight FRONT-to-back: heads recessed
-  // on the front (tall) face, exiting the flat back face. u = mid-width (Z), v = height (Y).
-  holes: [
-    { face: 'front', u: 25.4, v: 8,  units: 'mm', type: 'counterbore' },
-    { face: 'front', u: 25.4, v: 22, units: 'mm', type: 'counterbore' },
-  ],
+  // Vertical #8 truss-screw pairs repeated every 3/4" along the length, boring straight
+  // FRONT-to-back: heads recessed on the front (tall) face, exiting the flat back face.
+  holes: backVertical8inHoles(203.2),
 };
 
 /**
@@ -160,6 +181,49 @@ export const SIDE_MOUNT_1IN: Partial<FrenchCleatParams> = {
   ],
 };
 
+/**
+ * frame-hanger — picture-frame toe-screw hanger. Two stacked angled #8 toe screws
+ * (`counterboreCountersink`) entering the tall FRONT face and exiting the CENTER of a
+ * side end face, each with a drill-access counterbore + a countersink cone seated at
+ * its bottom. Handedness is the SIGN of tiltV; entry `u` is mirrored about L/2 so the
+ * left/right pair are exact geometric mirrors (identical W/D/X_exit). `units:'mm'` is
+ * MANDATORY on each hole — the default 'frac' would read u=8 as a fraction and throw
+ * off-face at the assertHard side-exit check (design §4.1).
+ */
+const FRAME_HANGER_LENGTH = 30;
+
+function frameHangerHoles(handSign: 1 | -1): HoleSpec[] {
+  const u = handSign > 0 ? 7.72 : FRAME_HANGER_LENGTH - 7.72;   // mirror about Z = L/2
+  const tiltV = handSign * 68;
+  return [10, 22].map((v): HoleSpec => ({
+    face: 'front', type: 'counterboreCountersink', units: 'mm', u, v, tiltV,
+    // 1/8" (3.175mm) deeper counterbore than the 6.35mm (1/4") default: the deeper
+    // head seat pushes the screw tip 1/8" further out the side exit.
+    protrusion: 9.525,
+  }));
+}
+
+const FRAME_HANGER_BASE: Partial<FrenchCleatParams> = {
+  length: FRAME_HANGER_LENGTH,
+  cleatThickness: 18,
+  bevelAngle: 45,
+  plateHeight: 30,
+  holesPerRail: 0,
+  screwSpec: '#8',
+};
+
+/** frame-hanger-right — tiltV +68°, exits endB (Z=L); entry u=7.72. */
+export const FRAME_HANGER_RIGHT: Partial<FrenchCleatParams> = {
+  ...FRAME_HANGER_BASE,
+  holes: frameHangerHoles(1),
+};
+
+/** frame-hanger-left — tiltV −68°, exits endA (Z=0); entry u=L−7.72, the mirror of right. */
+export const FRAME_HANGER_LEFT: Partial<FrenchCleatParams> = {
+  ...FRAME_HANGER_BASE,
+  holes: frameHangerHoles(-1),
+};
+
 export function frenchCleatWallStandard(overrides?: Partial<FrenchCleatParams>): Geom3 {
   return frenchCleat({ ...WALL_STANDARD, ...overrides });
 }
@@ -180,8 +244,8 @@ export function frenchCleatWallStandardPrinted(overrides?: Partial<FrenchCleatPa
   return frenchCleat({ ...WALL_STANDARD_PRINTED, ...overrides });
 }
 
-export function frenchCleatBackVertical2in(overrides?: Partial<FrenchCleatParams>): Geom3 {
-  return frenchCleat({ ...BACK_VERTICAL_2IN, ...overrides });
+export function frenchCleatBackVertical8in(overrides?: Partial<FrenchCleatParams>): Geom3 {
+  return frenchCleat({ ...BACK_VERTICAL_8IN, ...overrides });
 }
 
 export function frenchCleatFrontAngled4in(overrides?: Partial<FrenchCleatParams>): Geom3 {
@@ -192,6 +256,14 @@ export function frenchCleatSideMount1in(overrides?: Partial<FrenchCleatParams>):
   return frenchCleat({ ...SIDE_MOUNT_1IN, ...overrides });
 }
 
+export function frenchCleatFrameHangerRight(overrides?: Partial<FrenchCleatParams>): Geom3 {
+  return frenchCleat({ ...FRAME_HANGER_RIGHT, ...overrides });
+}
+
+export function frenchCleatFrameHangerLeft(overrides?: Partial<FrenchCleatParams>): Geom3 {
+  return frenchCleat({ ...FRAME_HANGER_LEFT, ...overrides });
+}
+
 /** name → builder registry, mirroring the v1 profile names. */
 export const VARIANTS: Record<string, (overrides?: Partial<FrenchCleatParams>) => Geom3> = {
   'wall-standard': frenchCleatWallStandard,
@@ -199,7 +271,9 @@ export const VARIANTS: Record<string, (overrides?: Partial<FrenchCleatParams>) =
   'heavy-shelf': frenchCleatHeavyShelf,
   'picture-frame': frenchCleatPictureFrame,
   'wall-standard-printed': frenchCleatWallStandardPrinted,
-  'back-vertical-2in': frenchCleatBackVertical2in,
+  'back-vertical-8in': frenchCleatBackVertical8in,
   'front-angled-4in': frenchCleatFrontAngled4in,
   'side-mount-1in': frenchCleatSideMount1in,
+  'frame-hanger-right': frenchCleatFrameHangerRight,
+  'frame-hanger-left': frenchCleatFrameHangerLeft,
 };

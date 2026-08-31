@@ -13,22 +13,27 @@ width along the wall; `cleatThickness` is the depth off the wall.
 
 | Profile | Width | Depth | Hole face | Hole layout | Screw |
 |---------|-------|-------|-----------|-------------|-------|
-| back-vertical-2in | 2" (50.8mm) | 18mm | front→back | 2× counterbore stacked vertically at mid-width, bored straight through | #8 |
+| back-vertical-8in | 8" (203.2mm) | 18mm | front→back | #8 truss vertical pairs (12mm×6mm counterbore) every 3/4in along the length, bored straight through | #8 |
 | front-angled-4in | 4" (101.6mm) | 18mm | front | 2× counterbore coaxial with a 41.63° tilt, exiting bottom center | #10 |
 | side-mount-1in | 1" (25.4mm) | 18mm | endA | 2× counterbore stacked vertically through one side | #8 |
 
 All three set `holesPerRail: 0` to suppress the synthesized front row (see the
 engine note at the end) so their own holes are the only ones present.
 
-## back-vertical-2in
+## back-vertical-8in
 
-A narrow 2"-wide cleat mounted with two screws stacked vertically at the middle
-of its width rather than spread horizontally, bored straight **front-to-back**:
-heads recessed on the front (tall) face, exiting the flat back face. The two
-counterbores are placed by explicit mm on the `front` face at `u: 25.4`
-(mid-width, along Z) and `v: 8` / `v: 22` (up the height, along Y). A vertical
-pair suits a narrow cleat where a horizontal row would crowd the ends; it also
-resists rotation better than a single center screw.
+An 8"-wide cleat mounted with #8 truss screws in vertical **pairs**, the pair
+repeated every 3/4in (19.05mm) along the length, bored straight
+**front-to-back**: heads recessed on the front (tall) face, exiting the flat
+back face. Each hole is an explicit counterbore on the `front` face carrying
+`headD: 12`, `headDepth: 6` (and no per-hole `screwSpec`), so `resolveHoleScrew`
+resolves a `custom` screw with the shank inherited from the `#8` global (4.4mm) —
+a #8 shank under a 12mm-dia × 6mm-deep recess for the wide truss head. The pairs
+are centered along the length with a 12mm end margin (head radius 6mm + clearance
+so heads don't overhang the ends): for the 203.2mm length that is 10 pairs
+(20 holes), `u` from 15.875mm to 187.325mm, each pair at `v: 8` / `v: 22` (up the
+height, along Y). Vertical pairs resist rotation better than a single row, and
+the dense repeat lets you pick studs anywhere along a long cleat.
 
 Two constraints shape this profile:
 

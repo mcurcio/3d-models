@@ -28,6 +28,7 @@ import type { Geom3 } from '@jscad/modeling/src/geometries/geom3';
 import type { Geom2 } from '@jscad/modeling/src/geometries/geom2';
 import type { Face, ResolvedConfig, ResolvedHole } from './params.js';
 import { faceThroughSpan, orientTool, resolveFacePlacement } from './faces.js';
+import { pocketAxialPath, pocketSeatDepth } from './pocket.js';
 import { EPS } from './csg.js';
 
 const { cylinder, cylinderElliptic, circle } = modeling.primitives;
@@ -66,7 +67,13 @@ export function buildHoleTool(geom: ResolvedConfig, hole: ResolvedHole): Geom3 {
   const headR = s.headD / 2;
   const headDepth = s.headDepth;
 
-  const span = hole.depth === 'through' ? faceThroughSpan(geom, hole.face) : Number(hole.depth);
+  // counterboreCountersink is 'through'-only and always auto-derives the axial path W
+  // from geometry (numeric depth is rejected HARD in guardrails §3.5). Keep lenScale
+  // below for this type too: throughLen ≈ 2·W deliberately overshoots the side exit by
+  // 1/cosθ into air so the exit cut is clean — do NOT "correct" it to W (design §1.6a).
+  const span = hole.type === 'counterboreCountersink'
+    ? pocketAxialPath(geom, hole)
+    : (hole.depth === 'through' ? faceThroughSpan(geom, hole.face) : Number(hole.depth));
 
   const tiltU = hole.tiltU || 0;
   const tiltV = hole.tiltV || 0;
@@ -215,6 +222,45 @@ export function buildHoleTool(geom: ResolvedConfig, hole: ResolvedHole): Geom3 {
       );
       break;
     }
+    case 'counterboreCountersink': {
+      // Angled toe screw (design §1.6b): a drill-clearance counterbore cylinder down
+      // to depth D, a countersink cone seated at its BOTTOM (z=D, not at the surface),
+      // then the shank bore continuing to the side exit. D comes from pocket.ts.
+      //
+      // DO NOT reuse `recessTilt` for the drill cylinder: it extends BOTH ends by
+      // headExtra, which at θ=60° (headExtra=7.19mm) would swallow the 1.95mm cone and
+      // turn the seat into a flat bottom — the exact defect the brief forbids. Here only
+      // the OUTER end is extended (for the tilted face breach); the inner end is exactly
+      // z=D so the cone below it is the true seat (design §1.6 / §7.3).
+      const half = ((s.countersinkAngle || 90) / 2) * DEG;
+      const tan = Math.tan(half);
+      const coneDepth = tan > 1e-6 ? (headR - shankR) / tan : headDepth;
+      const D = pocketSeatDepth(geom, hole);
+      // Drill-clearance cylinder: outer end extended by headExtra for the tilted face
+      // breach; inner end at exactly z = D.
+      const dzOut = -(headExtra + EPS);
+      const dzIn = D;
+      const drillClear = translate(
+        [0, 0, (dzOut + dzIn) / 2],
+        cylinder({ radius: headR, height: dzIn - dzOut, segments: fn }),
+      );
+      // Countersink cone: wide end (headR) welds EPS INTO the cylinder at z = D−EPS,
+      // narrow end (shankR) at z = D+coneDepth. The EPS overlap is the repo's weld-bite
+      // invariant (csg.ts:17-18); a coincident face at z=D would leave a non-welded
+      // internal wall. Mirrors the sibling countersink weld (holes.ts clearance→cone).
+      const coneH = coneDepth + EPS;
+      const cone = translate(
+        [0, 0, (D - EPS) + coneH / 2],
+        cylinderElliptic({
+          height: coneH,
+          startRadius: [headR, headR],
+          endRadius: [shankR, shankR],
+          segments: fn,
+        }),
+      );
+      tool = union(bore(shankR), drillClear, cone);
+      break;
+    }
     default: {
       const exhaustive: never = hole.type;
       throw new Error(`buildHoleTool: unknown type '${String(exhaustive)}'`);
@@ -225,7 +271,8 @@ export function buildHoleTool(geom: ResolvedConfig, hole: ResolvedHole): Geom3 {
   // whole tool about z = span/2 so the recess/cone/slot-head/pocket moves to the
   // exit end (the original wall/object "heads on opposite faces" pattern). A blind
   // hole ignores headFace (its recess is at the drilled surface by definition).
-  if (hole.depth === 'through' && hole.headFace && hole.headFace === OPPOSITE_FACE[hole.face]) {
+  if (hole.depth === 'through' && hole.headFace && hole.headFace === OPPOSITE_FACE[hole.face]
+      && hole.type !== 'counterboreCountersink') {
     tool = translate([0, 0, span / 2], mirrorZ(translate([0, 0, -span / 2], tool)));
   }
 
