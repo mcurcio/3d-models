@@ -9,8 +9,10 @@
  *
  * Builder functions return a `Geom3` through the real `frenchCleat` path and take
  * an optional final `overrides` object (the "dial it in, then hand-edit" flow).
- * `VARIANTS` is a name → builder registry mirroring the v1 profile names, so the
- * five shipped presets can be enumerated (e.g. by per-asset model wrappers).
+ * `VARIANTS` is a name → builder registry (the v1 profile names plus the TS-only
+ * presets), so every shipped preset can be enumerated. Each key `<name>` must have
+ * a model wrapper `src/models/french-cleat-<name>.ts`; scripts/build.ts fails the
+ * build when one is missing.
  */
 
 import type { Geom3 } from '@jscad/modeling/src/geometries/geom3';

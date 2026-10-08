@@ -56,7 +56,7 @@ interface HoleCommon extends ScrewOverride {
   tiltV?: number;
 }
 
-/** Discriminated union over the 8 hole types (frozen). */
+/** Discriminated union over the 9 hole types (frozen). */
 export type HoleSpec =
   | (HoleCommon & { type?: 'plain' | 'counterbore' | 'countersink' })
   | (HoleCommon & { type: 'keyhole';    bigD: number; smallD: number; throat: number; dir?: 'u' | 'v' })
