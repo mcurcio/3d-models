@@ -4,7 +4,7 @@
  *
  * Usage:
  *   npm run check:scad
- *   npm run check:scad -- scad/side_cleat.scad
+ *   npm run check:scad -- legacy/openscad/side_cleat.scad
  */
 
 import { existsSync, mkdtempSync, readdirSync, rmSync } from 'fs';
@@ -33,10 +33,10 @@ function findScadFiles() {
   const args = process.argv.slice(2).filter((arg) => !arg.startsWith('-'));
   if (args.length > 0) return args;
 
-  const scadDir = resolve(rootDir, 'scad');
+  const scadDir = resolve(rootDir, 'legacy', 'openscad');
   return readdirSync(scadDir)
     .filter((file) => extname(file) === '.scad')
-    .map((file) => `scad/${file}`);
+    .map((file) => `legacy/openscad/${file}`);
 }
 
 const openscad = findOpenScad();
