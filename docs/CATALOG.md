@@ -34,6 +34,56 @@ sits in the positive octant; it is not centred.
 |--------|-------|-----------|---------|
 | `frenchCleat` | `src/cleat/engine.ts:16` | `(params: FrenchCleatParams) => Geom3` | Build a cleat. Fixed order: resolveConfig → buildSchedule → clampHoleTilts → buildFeatureList → assertHard → warnSoft → buildCleat → optional previewPair / arrayStrip. Throws on hard guardrail failures; `console.warn`s soft ones. |
 
+### Cleat landmarks and which side is which
+
+The cross-section (X–Y) is a quadrilateral: back face X = 0 from Y 0 to
+`backTopY`, front face X = `cleatThickness` from Y 0 to `apexY`, and the bevel
+joining their tops (it rises toward the front). `resolveConfig(params)`
+(`src/cleat/config.ts:60`) returns these as `ResolvedConfig` fields:
+
+| Field | Meaning | Default cleat |
+|-------|---------|---------------|
+| `plateHeight` | Height of the flat mounting band. | 16 |
+| `hookRise` | Bevel rise (0 param = auto `cleatThickness·tan(bevelAngle)`). | 14 |
+| `bevelBaseY` / `bevelTopY` | Bevel start at the back (= `plateHeight`) / end at the front (= `plateHeight + hookRise`). | 16 / 30 |
+| `bevelDrop` | How far `mateClearance` lowers the bevel (0 without clearance). | 0 |
+| `backTopY` / `apexY` | Actual back-top corner / front-top apex after `bevelDrop`. | 16 / 30 |
+| `topY` | `apexY + returnLip`. | 30 |
+| `height` | Overall Y extent, `max(topY, plateHeight)`. | 30 |
+| `cleatThickness`, `plateThickness`, `length` | X depth, plate X depth (0 param = `cleatThickness`), Z length. | 14, 14, 100 |
+
+- **Back (X = 0) is the mount face** — the short side. Screw it to the wall for
+  the wall piece. The tall front face points away from the wall, and the bevel
+  slopes down toward the wall.
+- **The object piece is the same part rotated 180° about Z** (the length axis):
+  its back face mounts to the object, its bevel faces down, and it hooks over
+  the wall piece. No separate "object" geometry exists — see the comment on
+  `WALL_STANDARD` (`src/cleat/variants.ts:22`).
+- `previewPair(cleat, interlock)` (`src/cleat/assembly.ts:41`) is
+  `union(cleat, translate([0, interlock, 0], rotateZ(Math.PI, cleat)))`; it is a
+  viewing aid (`params.previewPair`), not a print layout.
+- To give a bespoke part a cleat, union the part against the cleat's back face
+  (the part in X ≤ 0), then orient the whole thing with `rotate*`/`translate`
+  so the bevel faces down (object piece).
+
+### What a guardrail failure looks like
+
+Geometry that `assertHard` (`src/cleat/guardrails.ts:59`) rejects throws during
+`frenchCleat`, and the build reports `❌ Failed to build …` and exits 1. Hole
+indices count the synthesized rows first (the default 3-hole front row is
+`holes[0..2]`, so your first explicit hole is `holes[3]`):
+
+```
+frenchCleat({ holes: [{ face: 'front', u: 1.2, v: 0.5 }] })
+→ Error: holes[3] u=1.2 off 'front', must be 0..1
+frenchCleat({ holes: [{ face: 'back', u: 0.5, v: 0.9 }] })
+→ Error: holes[3] on 'back' does not land on stock — its center is above the bevel line ('back' is bevel-bounded here) — lower v, or use 'front'/'bevel'
+```
+
+`warnSoft` only prints, e.g.
+`holes[3] and holes[5] centers 1.92mm apart (< shankD 5.1mm) — likely collision`
+— treat it as a bug in your layout.
+
 ### Params and data (`src/cleat/params.ts`)
 
 | Symbol | Line | What |
@@ -161,6 +211,23 @@ Details of the last five: `docs/french-cleat-profiles.md`.
 ---
 
 ## Bespoke model blocks (`src/models/`)
+
+**Where shared code goes.** Every file in `src/models/` is built and must export
+`main`/default (the build fails with "No 'main' or 'default' export" otherwise),
+so a helpers-only file cannot live there. A model file may additionally export
+reusable `<part>Block(placement?)` / `<part>Cutters()` functions, which other
+models import (below). A self-contained engine with its own types gets its own
+`src/<domain>/` directory with an `index.ts` barrel, as `src/cleat/` does; unit
+math belongs in `src/units/`. There is no `src/lib/`, and a shared CSG-helper
+layer (for `withPlacement`, `centerBetween`, and the like, currently copied in
+`power-supply-under-desk-mount.ts` and `rack-ear-under-desk.ts`) is being
+designed — until it lands, keep small geometry helpers local to the model file.
+
+**Holes in a bespoke block.** `buildHoleTool` is cleat-bound: it takes a
+`ResolvedConfig` and `ResolvedHole` and places tools via the cleat's face
+`(u, v)` rule, so it cannot drill an arbitrary block yet. Build cutters
+yourself from `cylinder`s (see "A bespoke block with holes" below), sized from
+`SCREW_SPECS` if you want the same screw table as the cleats.
 
 Models whose parts are exported so another model can reuse them. Importing a
 model file from another model is fine — `build.ts` builds each file on its own.
@@ -292,7 +359,7 @@ import { frenchCleat, type HoleSpec } from '../cleat/index.js';
 
 const holes: HoleSpec[] = [
   { face: 'front', u: 20, v: 8, units: 'mm', type: 'countersink', screwSpec: '#8' },
-  { face: 'front', u: 0.75, v: 0.25, type: 'keyhole', bigD: 9, smallD: 4.5, throat: 8 },
+  { face: 'front', u: 0.9, v: 0.25, type: 'keyhole', bigD: 9, smallD: 4.5, throat: 8 },
 ];
 
 export const main = (): Geom3 => frenchCleat({
@@ -305,6 +372,52 @@ export const main = (): Geom3 => frenchCleat({
   }],
   features: [{ kind: 'endStop', ends: 'A' }],
 });
+
+export default main;
+```
+
+### A bespoke block with holes
+
+Block + cutters + `subtract`, the pattern used by the power-supply and rack-ear
+models. `cylinder` is centred and runs along Z; rotate it to bore along X or Y.
+
+```ts
+import modeling from '@jscad/modeling';
+import type { Geom3 } from '@jscad/modeling/src/geometries/geom3';
+import { SCREW_SPECS } from '../cleat/index.js';
+
+const { cuboid, cylinder } = modeling.primitives;
+const { union, subtract } = modeling.booleans;
+const { translate, rotateX, rotateY } = modeling.transforms;
+
+const PLATE = { x: 80, y: 40, z: 6 };          // plate occupies z 0..6
+const M4 = SCREW_SPECS.M4;                      // { shankD 4.5, headD 7, headDepth 4, … }
+
+export function plateBlock(placement: { offset?: [number, number, number] } = {}): Geom3 {
+  const plate = cuboid({ size: [PLATE.x, PLATE.y, PLATE.z], center: [0, 0, PLATE.z / 2] });
+  return placement.offset ? translate(placement.offset, plate) : plate;
+}
+
+/** Counterbored M4 hole through Z, head recess on the top face (z = PLATE.z). */
+function counterboreZ(x: number, y: number): Geom3 {
+  const eps = 0.1;
+  const shank = cylinder({ radius: M4.shankD / 2, height: PLATE.z + 2 * eps, center: [x, y, PLATE.z / 2] });
+  const head = cylinder({ radius: M4.headD / 2, height: M4.headDepth + eps,
+    center: [x, y, PLATE.z - M4.headDepth / 2 + eps / 2] });
+  return union(shank, head);
+}
+
+export function plateCutters(): Geom3[] {
+  const throughX = rotateY(Math.PI / 2, cylinder({ radius: 2, height: PLATE.x + 1 }));  // axis Z → X
+  const throughY = rotateX(Math.PI / 2, cylinder({ radius: 2, height: PLATE.y + 1 }));  // axis Z → Y
+  return [
+    counterboreZ(-30, 0), counterboreZ(30, 0),
+    translate([0, 10, PLATE.z / 2], throughX),
+    translate([0, 0, PLATE.z / 2], throughY),
+  ];
+}
+
+export const main = (): Geom3 => subtract(plateBlock(), ...plateCutters());
 
 export default main;
 ```

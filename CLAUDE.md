@@ -60,14 +60,21 @@ millimetre placement. `holesPerRail: 0` removes the synthesized front row.
 ```bash
 npm run typecheck                              # src/ and scripts/
 npm run build -- src/models/<name>.ts          # or: npm run build (all)
-npm run inspect:stl -- stl/<name>.stl          # boundaryEdges=0, nonManifoldEdges=0
+npm run inspect:stl -- stl/<name>.stl          # check nonManifoldEdges=0 (see below)
 npm run render:stl-preview -- stl/<name>.stl   # previews/<name>-{iso,front,right,top}.png
 ```
 
+`nonManifoldEdges` is the meaningful check: it should be 0. `boundaryEdges` is
+not a manifold test here — JSCAD booleans leave T-junctions, so every cleat STL
+and `unifi-pro-max-16-under-desk-mount` report 100+ boundary edges while
+being fine. Known non-zero `nonManifoldEdges` (pre-existing, not regressions):
+`skadis-test-plate` 8, `unifi-pro-max-16-under-desk-mount` 2.
+
 There are no unit tests or linter. To prove a refactor changed no geometry,
-compare STL md5s before/after on the same Node version — the frame-hanger STLs
-differ byte-wise between Node 16 and Node 18+ (floating-point differences), so
-cross-version md5s are not comparable.
+compare STL md5s before/after. Use Node 24 per `.nvmrc` (e.g.
+`~/.nvm/versions/node/v24.14.1/bin`). Output is byte-stable across Node 18–24;
+only Node 16 differs (the frame-hanger STLs), so never compare a Node 16 build
+against a newer one.
 
 ## Rules
 

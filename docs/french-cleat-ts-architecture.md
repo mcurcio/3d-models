@@ -569,7 +569,7 @@ variants, getParameterDefinitions.
 npm run typecheck                                             # tsc --noEmit
 
 # build the tracer/model STL  → stl/french-cleat.stl
-npm run build:model -- --model=src/models/french-cleat.ts
+npm run build -- src/models/french-cleat.ts
 
 # raster previews (iso/front/right/top PNGs) → previews/french-cleat-*.png
 node scripts/render-stl-preview.mjs stl/french-cleat.stl

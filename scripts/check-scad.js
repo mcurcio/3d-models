@@ -16,16 +16,27 @@ import { fileURLToPath } from 'url';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const rootDir = resolve(__dirname, '..');
 
-const appBundleOpenScad = '/Applications/OpenSCAD.app/Contents/MacOS/OpenSCAD';
+const applicationsDir = '/Applications';
+
+/** macOS app bundles named /Applications/OpenSCAD*.app (plain OpenSCAD.app first, then newest name first). */
+function appBundleCandidates() {
+  if (!existsSync(applicationsDir)) return [];
+  return readdirSync(applicationsDir)
+    .filter((name) => /^OpenSCAD.*\.app$/.test(name))
+    .sort((a, b) => (a === 'OpenSCAD.app' ? -1 : b === 'OpenSCAD.app' ? 1 : b.localeCompare(a)))
+    .map((name) => join(applicationsDir, name, 'Contents', 'MacOS', 'OpenSCAD'))
+    .filter((bin) => existsSync(bin));
+}
 
 function findOpenScad() {
   const pathResult = spawnSync('openscad', ['--version'], { encoding: 'utf8' });
   if (!pathResult.error) return 'openscad';
 
-  if (existsSync(appBundleOpenScad)) return appBundleOpenScad;
+  const [bundle] = appBundleCandidates();
+  if (bundle) return bundle;
 
   throw new Error(
-    `OpenSCAD was not found. Install it or add "openscad" to PATH. Checked ${appBundleOpenScad}.`
+    `OpenSCAD was not found. Install it or add "openscad" to PATH. Checked ${applicationsDir}/OpenSCAD*.app.`
   );
 }
 

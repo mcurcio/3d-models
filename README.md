@@ -83,9 +83,15 @@ anti-slide features.
 ```bash
 npm run typecheck
 npm run build -- src/models/<name>.ts
-npm run inspect:stl -- stl/<name>.stl          # want boundaryEdges=0, nonManifoldEdges=0
+npm run inspect:stl -- stl/<name>.stl          # check nonManifoldEdges=0 (see below)
 npm run render:stl-preview -- stl/<name>.stl   # look at previews/<name>-*.png
 ```
+
+`nonManifoldEdges` is the meaningful check: it should be 0. `boundaryEdges` is
+not a manifold test here — JSCAD booleans leave T-junctions, so every cleat STL
+and `unifi-pro-max-16-under-desk-mount` report 100+ boundary edges while
+being fine. Known non-zero `nonManifoldEdges` (pre-existing, not regressions):
+`skadis-test-plate` 8, `unifi-pro-max-16-under-desk-mount` 2.
 
 ## Legacy
 
