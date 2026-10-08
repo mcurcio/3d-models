@@ -1,116 +1,94 @@
-# 3D Models - JSCAD V2 Pipeline
+# 3D Models
 
-A modern JSCAD V2 workflow for parametric 3D modeling with real-time preview and automated STL generation.
+Parametric 3D-printable models written in TypeScript with
+[`@jscad/modeling`](https://openjscad.xyz/docs/) v2. Every file in
+`src/models/` is built to one binary STL in `stl/`.
 
-## Quick Start
+## Quick start
 
-1. **Install dependencies:**
+Requires Node 18 or newer (`.nvmrc` pins 24).
 
-   ```bash
-   npm install
-   ```
-
-2. **Install VSCode Extensions:**
-   - [JSCAD Preview](https://marketplace.visualstudio.com/items?itemName=codingwell-net.codingwell-vscode-jscad) - Real-time preview of `.js` files
-   - [3D Viewer](https://marketplace.visualstudio.com/items?itemName=slevesque.vscode-3dviewer) - STL preview with hot reload
-
-3. **Start development:**
-
-   ```bash
-   # Watch mode - auto-regenerates STL on file changes
-   npm run dev
-   
-   # Or build once
-   npm run build
-   ```
-
-4. **Preview models:**
-   - Open `src/index.js` → Run "JSCAD: Preview" command (Ctrl+Shift+P)
-   - Open `stl/index.stl` → Auto-preview in 3D Viewer
-
-## Project Structure
-
-```
-src/
-  index.js              # Main entry point - define getParameterDefinitions() for MakerLab
-  lib/
-    utils.js            # Common modeling utilities
-    hardware.js         # Screws, nuts, mounting holes library
-  models/
-    doorbell-bracket.js # Individual model files
-stl/                    # Generated STL outputs (gitignored)
+```bash
+npm install
+npm run build                 # every model → stl/<name>.stl
+npm run typecheck             # src/ and scripts/
 ```
 
 ## Commands
 
-| Command | Description |
-|---------|-------------|
-| `npm run build` | Generate STL from src/index.js |
-| `npm run build:model -- src/models/my-model.js` | Generate STL from specific file |
-| `npm run watch` / `npm run dev` | Watch mode - auto-regenerate on changes |
-| `npm run clean` | Delete all generated STL files |
+| Command | What it does |
+|---------|--------------|
+| `npm run build` | Build every `src/models/*.ts` to `stl/<name>.stl`. Also fails if a cleat variant has no model file (see below). |
+| `npm run build -- src/models/<name>.ts` | Build one model. `--model=src/models/<name>.ts` also works. Unknown options are an error. |
+| `npm run watch` (or `npm run dev`) | Run the full build under `tsx watch`, re-running it when an imported source file changes. |
+| `npm run typecheck` | `tsc --noEmit` for `src/` and for `scripts/` (`scripts/tsconfig.json`). |
+| `npm run inspect:stl -- stl/<name>.stl` | Print triangle count, bounds, boundary/non-manifold edges and degenerate triangles. |
+| `npm run render:stl-preview -- stl/<name>.stl [out-dir]` | Write `iso`, `front`, `right`, `top` PNG previews (default `previews/`). |
+| `npm run check:scad` | Compile-check the legacy OpenSCAD files (needs OpenSCAD installed). |
+| `npm run clean` | Delete `stl/*.stl`. |
 
-## Creating New Models
+`stl/` and `previews/` are build outputs and are not committed.
 
-1. Create a new file in `src/models/my-model.js`
-2. Export a function that returns geometry:
+## Layout
 
-   ```javascript
-   import { cube, sphere } from '@jscad/modeling'
-   
-   export function myModel() {
-     return cube({ size: 10 })
-   }
-   ```
-
-3. Import and use in `src/index.js`:
-
-   ```javascript
-   import { myModel } from './models/my-model.js'
-   export const main = () => myModel()
-   ```
-
-4. Right-click `src/index.js` → "JSCAD: Preview" for real-time preview
-
-## MakerLab Compatibility
-
-To make models parametric for MakerLab upload, export `getParameterDefinitions()`:
-
-```javascript
-export const getParameterDefinitions = () => [
-  { name: 'width', type: 'number', initial: 100, caption: 'Width (mm):' },
-  { name: 'height', type: 'number', initial: 50, caption: 'Height (mm):' },
-]
-
-export const main = ({ width = 100, height = 50 }) => {
-  return cube({ size: [width, height, 10] })
-}
+```
+src/
+  models/      one file = one STL (auto-discovered by scripts/build.ts)
+  cleat/       French cleat engine: params, holes, generators, features, variants
+  core/        Model3d / Composite / AnchoredModel base classes
+  geometry/    anchors (plus positioning/features, being redesigned)
+  units/       mm / inches / pct helpers and Bounds
+  hardware/    SKÅDIS hooks (plus generic screws, being redesigned)
+  patterns/    repeat patterns (being redesigned)
+  index.ts     barrel re-export; not built
+scripts/       build.ts, inspect-stl.mjs, render-stl-preview.mjs, check-scad.js
+docs/          CATALOG.md (building-block index), cleat docs, design history
+legacy/        old .jscad / OpenSCAD sources, not built (see legacy/README.md)
+assets/        reference meshes (Rack_Ear.stl)
 ```
 
-## Reusable Components
+## Adding a model
 
-Import from `lib/hardware.js` for standardized hardware:
+1. Create `src/models/<name>.ts`. Export `main` (or a default export) that
+   returns a `Geom3` (or `Geom3[]`):
 
-```javascript
-import { m3Countersunk, mountingHoles, holePatterns } from '../lib/hardware.js'
+   ```ts
+   import modeling from '@jscad/modeling';
+   import type { Geom3 } from '@jscad/modeling/src/geometries/geom3';
 
-// Single hole
-const hole = m3Countersunk(10)
+   const { cuboid } = modeling.primitives;
 
-// Pattern of holes
-const positions = holePatterns.fourCorners(50, 80, inset=5)
-const holes = mountingHoles(positions, m3Countersunk, 10)
+   export const main = (): Geom3 =>
+     cuboid({ size: [40, 20, 4], center: [0, 0, 2] }); // v2 cuboid is centred: z 0..4
+
+   export default main;
+   ```
+
+2. `npm run build -- src/models/<name>.ts` → `stl/<name>.stl`.
+
+Before writing new geometry, check [`docs/CATALOG.md`](docs/CATALOG.md) for an
+existing block — in particular the French cleat engine (`frenchCleat` and its
+named variants), which handles screw holes, tilted holes, generators and
+anti-slide features.
+
+### Adding a French cleat variant
+
+1. Add a preset and builder in `src/cleat/variants.ts` and a key in `VARIANTS`.
+2. Export the builder from `src/cleat/index.ts` and `src/models/french-cleat.ts`.
+3. Add `src/models/french-cleat-<key>.ts` (copy `french-cleat-wall-standard.ts`).
+   `npm run build` fails until this file exists.
+
+## Verify loop
+
+```bash
+npm run typecheck
+npm run build -- src/models/<name>.ts
+npm run inspect:stl -- stl/<name>.stl          # want boundaryEdges=0, nonManifoldEdges=0
+npm run render:stl-preview -- stl/<name>.stl   # look at previews/<name>-*.png
 ```
 
-## File Format
+## Legacy
 
-This project uses **JSCAD V2 ES modules** syntax. Key differences from V1:
-
-| V1 (Old) | V2 (This project) |
-|----------|-------------------|
-| `cube({size: [1,2,3]})` | `cube({size: [1,2,3]})` |
-| Implicit imports | `import { cube } from '@jscad/modeling'` |
-| `main()` returns geometry | `export const main = () => geometry` |
-| `.setColor([r,g,b])` | `.colorize([r,g,b], geometry)` |
-
-See [JSCAD V2 Documentation](https://openjscad.xyz/docs/) for full API reference.
+Older JSCAD v1 and OpenSCAD sources live in [`legacy/`](legacy/README.md). Two
+OpenSCAD designs there (side cleat hanger, Allit SKÅDIS tray) have no TS
+version yet.

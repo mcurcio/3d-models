@@ -1,7 +1,8 @@
 # French Cleat — Additional Mounting Profiles
 
-Three ready-to-build profiles that exercise the engine's hole placement beyond
-the default horizontal front row. Each ships as its own model file
+Ready-to-build profiles that exercise the engine's hole placement beyond
+the default horizontal front row (three straight/tilted-bore profiles plus the
+frame-hanger toe-screw pair at the end). Each ships as its own model file
 (`src/models/french-cleat-<name>.ts`, one STL each), a preset + builder in
 `src/cleat/variants.ts`, and a `VARIANTS` registry entry. They do NOT derive
 from `WALL_STANDARD` — the hole strategy is different, so there is nothing to
@@ -103,6 +104,27 @@ Two things make this profile use explicit mm-placed `holes[]` rather than a
   solid band tall enough that two #8 counterbore heads fit one above the other
   without either drifting into the bevel.
 
+## frame-hanger-right / frame-hanger-left
+
+A mirrored pair of picture-frame toe-screw hangers (`FRAME_HANGER_RIGHT` /
+`FRAME_HANGER_LEFT`, builders `frenchCleatFrameHangerRight` /
+`frenchCleatFrameHangerLeft`, models `src/models/french-cleat-frame-hanger-right.ts`
+and `-left.ts`). 30mm long, 18mm deep, `plateHeight: 30`, `holesPerRail: 0`,
+`screwSpec: '#8'`. Each has two `counterboreCountersink` holes on the `front`
+face at `v: 10` and `v: 22` mm, angled sideways with `tiltV` so the screw exits
+the centre of an end face into the frame side:
+
+| Variant | `tiltV` | entry `u` (mm) | exits |
+|---------|---------|----------------|-------|
+| frame-hanger-right | +68° | 7.72 | `endB` (Z = length) |
+| frame-hanger-left | −68° | 22.28 (length − 7.72) | `endA` (Z = 0) |
+
+Each hole sets `protrusion: 9.525` (tip 3/8" past the exit face; default is
+6.35). `units: 'mm'` is required on these holes — the default `'frac'` would
+read `u` as a fraction. The axial math lives in `src/cleat/pocket.ts`
+(`solveToeScrewAngle` solves for a feasible `tiltV` from a desired exit); the
+original design is `docs/design/frame-hanger-design.md` (historical).
+
 ## Engine change: `holesPerRail: 0` suppresses the synthesized front/back row
 
 Previously `buildSchedule` always synthesized a horizontal front row (and, with
@@ -111,7 +133,7 @@ Previously `buildSchedule` always synthesized a horizontal front row (and, with
 profile can define its own `holes[]`/`generators[]` exclusively. A non-finite
 value (NaN) still falls back to the default of 3.
 
-All three profiles above need this — each replaces the default horizontal row
+All the profiles above need this — each replaces the default horizontal row
 with a different hole strategy, and without suppression the synthesized front row
 would appear alongside their own holes.
 
