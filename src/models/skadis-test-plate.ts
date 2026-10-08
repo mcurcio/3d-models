@@ -8,7 +8,7 @@
  * This creates a 4x3 grid of hooks (12 total) at 40mm spacing.
  */
 
-import { Skadis, SkadisGrid } from '../hardware/skadis.js';
+import { Skadis } from '../hardware/skadis.js';
 import { AnchoredModel } from '../core/anchored.js';
 import { computeBoxAnchors, type AnchorName, type Anchor } from '../geometry/anchors.js';
 import type { Bounds } from '../units/types.js';
@@ -16,7 +16,6 @@ import modeling from '@jscad/modeling';
 import type { Geom3 } from '@jscad/modeling/src/geometries/geom3';
 
 const { cuboid } = modeling.primitives;
-const { translate } = modeling.transforms;
 const { union } = modeling.booleans;
 
 /**

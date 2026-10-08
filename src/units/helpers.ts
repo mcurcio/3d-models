@@ -7,7 +7,7 @@
  * @module units
  */
 
-import type { MM, Inches, Percent, Length, Offset, Spacing, Bounds } from './types.js';
+import type { MM, Percent, Offset, Spacing, Bounds } from './types.js';
 
 /**
  * Factory function to create a millimeter value.

@@ -1,30 +1,54 @@
 #!/usr/bin/env node
 /**
- * TypeScript Build Pipeline for JSCAD
- * 
+ * TypeScript build pipeline: src/models/*.ts → stl/<name>.stl (binary STL).
+ *
  * Usage:
- *   tsx scripts/build.ts              # Build all models in src/models/
- *   tsx scripts/build.ts --model=src/models/my-model.ts  # Build specific file
- * 
- * With watch mode (via tsx watch):
- *   tsx watch scripts/build.ts        # Auto-rebuild on changes
+ *   npm run build                                     # every model in src/models/
+ *   npm run build -- src/models/my-model.ts           # one model (positional path)
+ *   npm run build -- --model=src/models/my-model.ts   # one model (flag form)
+ *
+ * A model file must export `main` (or a default export) returning Geom3 | Geom3[].
+ * Building all models also checks that every `VARIANTS` key in src/cleat/variants.ts
+ * has a matching src/models/french-cleat-<key>.ts wrapper, and fails if not.
  */
 
-import { writeFileSync, mkdirSync, readdirSync } from 'fs';
+import { writeFileSync, mkdirSync, readdirSync, existsSync } from 'fs';
 import { resolve, dirname, basename, extname } from 'path';
 import { fileURLToPath } from 'url';
 import { serialize } from '@jscad/stl-serializer';
 import type { Geom3 } from '@jscad/modeling/src/geometries/geom3';
+import { VARIANTS } from '../src/cleat/variants.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const rootDir = resolve(__dirname, '..');
 
-// Parse arguments
-const args = process.argv.slice(2);
-const modelArg = args.find(a => a.startsWith('--model='));
+const USAGE = 'Usage: tsx scripts/build.ts [src/models/<name>.ts | --model=src/models/<name>.ts]';
+
+/** Parse argv into an optional single model path; any other argument is an error. */
+function parseArgs(argv: string[]): string | undefined {
+  let model: string | undefined;
+  for (const arg of argv) {
+    let candidate: string;
+    if (arg.startsWith('--model=')) {
+      candidate = arg.slice('--model='.length);
+    } else if (arg.startsWith('-')) {
+      throw new Error(`Unknown option '${arg}'. ${USAGE}`);
+    } else {
+      candidate = arg;
+    }
+    if (model !== undefined) {
+      throw new Error(`Only one model path may be given (got '${model}' and '${candidate}'). ${USAGE}`);
+    }
+    if (!candidate.endsWith('.ts') || !existsSync(resolve(rootDir, candidate))) {
+      throw new Error(`Model file '${candidate}' not found (expected a .ts path relative to the repo root). ${USAGE}`);
+    }
+    model = candidate;
+  }
+  return model;
+}
 
 async function buildModel(modelFile: string): Promise<void> {
-  const outputName = basename(modelFile, '.ts').replace('.js', '');
+  const outputName = basename(modelFile, '.ts');
   const outputPath = resolve(rootDir, 'stl', `${outputName}.stl`);
 
   console.log(`🔨 Building ${outputName}.stl from ${modelFile}...`);
@@ -58,7 +82,21 @@ async function buildModel(modelFile: string): Promise<void> {
   console.log(`✅ Generated: stl/${outputName}.stl (${combinedBuffer.length} bytes)`);
 }
 
+/** Every VARIANTS key must ship as src/models/french-cleat-<key>.ts (one STL per preset). */
+function checkVariantModels(): void {
+  const missing = Object.keys(VARIANTS)
+    .map(key => `src/models/french-cleat-${key}.ts`)
+    .filter(file => !existsSync(resolve(rootDir, file)));
+  if (missing.length > 0) {
+    throw new Error(
+      `VARIANTS entries without a model file (add a wrapper, see src/models/french-cleat-wall-standard.ts):\n  ${missing.join('\n  ')}`
+    );
+  }
+}
+
 async function buildAll(): Promise<void> {
+  checkVariantModels();
+
   const modelsDir = resolve(rootDir, 'src', 'models');
   const files = readdirSync(modelsDir);
   const modelFiles = files
@@ -82,14 +120,18 @@ async function buildAll(): Promise<void> {
   }
 }
 
-async function build() {
+async function build(): Promise<void> {
+  let modelFile: string | undefined;
   try {
-    if (modelArg) {
-      // Build single specified model
-      const modelFile = modelArg.replace('--model=', '');
+    modelFile = parseArgs(process.argv.slice(2));
+  } catch (error) {
+    console.error(`❌ ${error instanceof Error ? error.message : String(error)}`);
+    process.exit(2);
+  }
+  try {
+    if (modelFile) {
       await buildModel(modelFile);
     } else {
-      // Build all models
       await buildAll();
     }
   } catch (error) {
