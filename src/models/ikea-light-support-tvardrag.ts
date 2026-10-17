@@ -1,17 +1,21 @@
 import modeling from '@jscad/modeling';
 import type { Geom3 } from '@jscad/modeling/src/geometries/geom3';
 import { Model3d } from '../core/index.js';
+import { ScrewBuilder, ScrewHeadType, type Screw } from '../hardware/index.js';
 import { mm, type MM } from '../units/index.js';
 
 const { polygon } = modeling.primitives;
+const { subtract } = modeling.booleans;
 const { extrudeLinear } = modeling.extrusions;
+const { rotateX, translate } = modeling.transforms;
 
 type Point2 = [number, number];
 
 /**
  * Hat-channel profile of the IKEA TVÄRDRAG wardrobe-light support bracket,
- * measured from ikea-light-support-tvardrag.step (a single 2D profile extruded 50 mm).
- * The channel opens downward (-Y); the profile is symmetric about its centre line.
+ * measured from ikea-light-support-tvardrag.step (a single 2D profile extruded 50 mm),
+ * shortened to half that length. The channel opens downward (-Y); the profile is
+ * symmetric about its centre line. Each flange has one screw hole, top to bottom face.
  */
 export interface TvardragSupportDimensions {
   /** Inner channel width, between the side walls. */
@@ -40,11 +44,20 @@ export const tvardragSupportDimensions: TvardragSupportDimensions = {
   flangeThickness: mm(2),
   flangeLength: mm(8),
   shoulderHeight: mm(10),
-  length: mm(50),
+  length: mm(25),
 };
 
+/** Wood screw through each flange; pan head bears on the flange top (2 mm is too thin to recess a head). */
+export const tvardragFlangeScrew: Screw = new ScrewBuilder()
+  .withThreads(3.5, 10)
+  .withHead(ScrewHeadType.Pan, 7, 2.5)
+  .build();
+
 export class TvardragLightSupport extends Model3d {
-  constructor(private readonly dims: TvardragSupportDimensions = tvardragSupportDimensions) {
+  constructor(
+    private readonly dims: TvardragSupportDimensions = tvardragSupportDimensions,
+    private readonly screw: Screw = tvardragFlangeScrew,
+  ) {
     super();
   }
 
@@ -78,8 +91,25 @@ export class TvardragLightSupport extends Model3d {
     ];
   }
 
+  /** Hole centres in X: the middle of each flat flange. */
+  private screwHoleXs(): [number, number] {
+    const d = this.dims;
+    const width = 2 * (d.flangeLength + d.shoulderHeight + d.wallThickness) + d.channelWidth;
+    return [d.flangeLength / 2, width - d.flangeLength / 2];
+  }
+
+  /** Vertical (Y) through-hole cutters, centred in each flange's thickness and the part's length. */
+  private screwHoleCutters(): Geom3[] {
+    const d = this.dims;
+    const hole = rotateX(Math.PI / 2, this.screw.renderHole());
+    return this.screwHoleXs().map((x) =>
+      translate([x, d.flangeThickness / 2, d.length / 2], hole),
+    );
+  }
+
   render(): Geom3 {
-    return extrudeLinear({ height: this.dims.length }, polygon({ points: this.profile() }));
+    const body = extrudeLinear({ height: this.dims.length }, polygon({ points: this.profile() }));
+    return subtract(body, ...this.screwHoleCutters());
   }
 }
 
