@@ -18,7 +18,7 @@ d, params_path, parts = args[0], args[1], args[2:]
 p = json.load(open(params_path))
 r_in = p['diameter'] / 2
 reach = r_in + p['flangeReach']
-floor = p.get('footHeight', 0) + p['baseThickness']  # casting floor = base plate top
+floor = p.get('baseHeight', p['baseThickness'])  # casting floor = base plate top
 z_top = floor + p['height']
 
 xs = np.arange(-reach - 2, reach + 2, RES) + RES * 0.37   # off-grid centres avoid edge hits

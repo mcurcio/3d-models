@@ -15,7 +15,7 @@ import type { Geom2 } from '@jscad/modeling/src/geometries/geom2';
 import type { Geom3 } from '@jscad/modeling/src/geometries/geom3';
 import { DEFAULTS, type CableGap, type ResolvedSplitMoldParams, type SplitMoldParams } from './params.js';
 
-const { polygon, cylinder, circle } = modeling.primitives;
+const { polygon, cylinder, circle, cuboid } = modeling.primitives;
 const { hull } = modeling.hulls;
 const { union, subtract } = modeling.booleans;
 const { translate, rotateY, rotateZ } = modeling.transforms;
@@ -44,12 +44,26 @@ export function resolveParams(params: SplitMoldParams = {}): ResolvedSplitMoldPa
   if (p.tongueHeight + p.sealClearance > p.flangeThickness - 0.8) {
     throw new Error(`seal groove depth must leave 0.8 mm of flange above it (flangeThickness ${p.flangeThickness})`);
   }
-  if (p.footHeight < 0) throw new Error(`footHeight must be >= 0 (got ${p.footHeight})`);
-  if (p.footHeight > 0 && (p.footInset < 0 || p.footInset >= p.diameter / 2 + p.flangeReach - 1)) {
-    throw new Error(`footInset (${p.footInset}) must leave a foot at least 1 mm in radius`);
-  }
+  assertRiser(p);
   for (const gap of p.cableGaps) assertCableGap(p, gap);
   return { ...p, fn: Math.max(16, Math.round(p.fn)) };
+}
+
+/** The riser must have height, fit inside the plate, and its groove must leave plate above it. */
+function assertRiser(p: ResolvedSplitMoldParams): void {
+  if (p.baseHeight < p.baseThickness + 2) {
+    throw new Error(`baseHeight (${p.baseHeight}) must exceed baseThickness (${p.baseThickness}) by at least 2 mm`);
+  }
+  const outer = p.diameter / 2 + p.flangeReach - p.riserInset;
+  if (p.riserInset < 0 || outer - p.riserWall < 2 * p.spokeThickness) {
+    throw new Error(`riserInset (${p.riserInset}) leaves no room for a ${p.riserWall} mm riser wall and hub`);
+  }
+  if (!Number.isInteger(p.riserSpokes) || p.riserSpokes < 3) {
+    throw new Error(`riserSpokes must be a whole number >= 3 (got ${p.riserSpokes})`);
+  }
+  if (p.locatorHeight + p.locatorClearance > p.baseThickness - 1) {
+    throw new Error(`locator groove must leave 1 mm of plate above it (baseThickness ${p.baseThickness})`);
+  }
 }
 
 /** A gap must clear the flange (or it breaks the floor seal) and stay below the top. */
@@ -202,32 +216,62 @@ export function splitMoldHalves(params: SplitMoldParams = {}): [Geom3, Geom3] {
   return [subtract(a, cutters), subtract(b, cutters)];
 }
 
-/** Height of the base plate's top — the casting floor the shell halves stand on. */
+/** Height of the casting floor (the plate's top) above the table: plate plus riser. */
 export function baseTop(params: SplitMoldParams = {}): number {
-  const p = resolveParams(params);
-  return p.footHeight + p.baseThickness;
+  return resolveParams(params).baseHeight;
+}
+
+/** Riser ring radii and the plate groove it locates in — the one place both are sized. */
+function riserRing(p: ResolvedSplitMoldParams) {
+  const outer = p.diameter / 2 + p.flangeReach - p.riserInset;
+  const inner = outer - p.riserWall;
+  return {
+    outer,
+    inner,
+    height: p.baseHeight - p.baseThickness,
+    grooveInner: inner - p.locatorClearance,
+    grooveOuter: outer + p.locatorClearance,
+    grooveDepth: p.locatorHeight + p.locatorClearance,
+  };
 }
 
 /**
- * Base plate: a floor under the cavity with the seal tongue standing on it, raised
- * on a smaller foot so clips gripping the plate's edge hang clear of the table.
+ * Base plate (printed flat): a floor under the cavity with the seal tongue standing
+ * on top, and underneath a groove the riser ring locates in.
  */
 export function moldBase(params: SplitMoldParams = {}): Geom3 {
   const p = resolveParams(params);
   const seal = sealRing(p);
-  const reach = p.diameter / 2 + p.flangeReach;
-  const top = baseTop(p);
-  const parts = [
-    cylinder({ radius: reach, height: p.baseThickness, center: [0, 0, top - p.baseThickness / 2], segments: p.fn }),
-    // Tongue overlaps the disc by 1 mm so the union fuses instead of meeting face-to-face.
-    ring(seal.tongueInner, seal.tongueOuter, top - 1, top + p.tongueHeight, p.fn),
-  ];
-  if (p.footHeight > 0) {
-    // Foot runs up into the disc for the same reason.
-    const footTop = p.footHeight + Math.min(1, p.baseThickness / 2);
-    parts.push(cylinder({ radius: reach - p.footInset, height: footTop, center: [0, 0, footTop / 2], segments: p.fn }));
-  }
-  return union(...parts);
+  const riser = riserRing(p);
+  const disc = cylinder({
+    radius: p.diameter / 2 + p.flangeReach,
+    height: p.baseThickness,
+    center: [0, 0, p.baseThickness / 2],
+    segments: p.fn,
+  });
+  // Tongue overlaps the disc by 1 mm so the union fuses instead of meeting face-to-face.
+  const plate = union(disc, ring(seal.tongueInner, seal.tongueOuter, p.baseThickness - 1, p.baseThickness + p.tongueHeight, p.fn));
+  return subtract(plate, ring(riser.grooveInner, riser.grooveOuter, -1, riser.grooveDepth, p.fn));
+}
+
+/**
+ * Riser (printed upright, no supports): an open ring wall with spokes to a hub. The
+ * spokes carry the plate; the ring rises `locatorHeight` into the plate's groove so the
+ * plate can't slide; the space outside the ring, under the plate's rim, is for clip legs.
+ */
+export function moldRiser(params: SplitMoldParams = {}): Geom3 {
+  const p = resolveParams(params);
+  const r = riserRing(p);
+  const wall = ring(r.inner, r.outer, 0, r.height + p.locatorHeight, p.fn);
+  const hub = cylinder({ radius: 2 * p.spokeThickness, height: r.height, center: [0, 0, r.height / 2], segments: 32 });
+  // Each spoke runs from the hub 1 mm into the ring wall so the union fuses.
+  const spokeLength = r.inner + 1;
+  const spokes = Array.from({ length: p.riserSpokes }, (_, i) =>
+    rotateZ((2 * Math.PI * i) / p.riserSpokes, cuboid({
+      size: [spokeLength, p.spokeThickness, r.height],
+      center: [spokeLength / 2, 0, r.height / 2],
+    })));
+  return union(wall, hub, ...spokes);
 }
 
 /** Both shell halves laid out split-face to split-face, `printGap` apart, ready to print. */
@@ -237,12 +281,13 @@ export function splitMold(params: SplitMoldParams = {}): Geom3[] {
   return [translate([0, p.printGap / 2, 0], a), translate([0, -p.printGap / 2, 0], b)];
 }
 
-/** Closed mold as poured: both halves seated on the base plate (a preview, not a print layout). */
+/** Closed mold as poured: riser, plate on it, halves on the plate (a preview, not a print layout). */
 export function splitMoldAssembly(params: SplitMoldParams = {}): Geom3[] {
   const p = resolveParams(params);
   const [a, b] = splitMoldHalves(p).map((half) => translate([0, 0, baseTop(p)], half));
   return [
-    colorize([0.55, 0.55, 0.6], moldBase(p)),
+    colorize([0.4, 0.4, 0.45], moldRiser(p)),
+    colorize([0.55, 0.55, 0.6], translate([0, 0, riserRing(p).height], moldBase(p))),
     colorize([0.2, 0.45, 0.7], a!),
     colorize([0.3, 0.6, 0.85], b!),
   ];

@@ -8,7 +8,9 @@
  *
  * The assembly adds a base plate (not in the source, whose bottom was open):
  * a tongue ring on the plate seats in a groove under the shell flange, sealing
- * the floor against thin resins and centring the two halves.
+ * the floor against thin resins and centring the two halves. The plate sits on
+ * a separate open riser (ring + spokes) that lifts it to `baseHeight`, leaving
+ * room under its rim for binder-clip legs; both print without supports.
  *
  * Frame of reference: Z up from the bed (0 = flange underside), the split plane
  * is Y = 0, a single half occupies Y >= 0, and the cavity axis is the Z axis.
@@ -52,10 +54,23 @@ export interface SplitMoldParams {
   printGap?: number;
   /** Base plate thickness under the cavity (mm). */
   baseThickness?: number;
-  /** Height of the foot under the base plate, room for clip jaws (mm, 0 = no foot). */
-  footHeight?: number;
-  /** How far the foot's edge sits in from the base plate's edge — the clips' reach (mm). */
-  footInset?: number;
+  /**
+   * Total base height, plate plus riser (mm) — the casting floor's height. The riser
+   * lifts the plate so binder clips on its edge hang clear of the table.
+   */
+  baseHeight?: number;
+  /** How far the riser's outer wall sits in from the plate's edge — the clips' reach (mm). */
+  riserInset?: number;
+  /** Riser outer ring wall thickness (mm). */
+  riserWall?: number;
+  /** Number of spokes from the riser's hub to its ring; they carry the plate. */
+  riserSpokes?: number;
+  /** Spoke thickness (mm). */
+  spokeThickness?: number;
+  /** How far the riser ring rises into the groove under the plate, locating it (mm). */
+  locatorHeight?: number;
+  /** Room per side between the riser ring and its groove under the plate (mm). */
+  locatorClearance?: number;
   /** Width of the seal tongue standing on the base plate (mm). */
   tongueWidth?: number;
   /** Height of the seal tongue; the flange groove takes it from below (mm). */
@@ -84,8 +99,13 @@ export const DEFAULTS: ResolvedSplitMoldParams = {
   labelRelief: 1,
   printGap: 5,
   baseThickness: 3,
-  footHeight: 3,
-  footInset: 15,
+  baseHeight: 20,
+  riserInset: 15,
+  riserWall: 2.4,
+  riserSpokes: 6,
+  spokeThickness: 2,
+  locatorHeight: 1,
+  locatorClearance: 0.2,
   tongueWidth: 2,
   tongueHeight: 1.5,
   sealOffset: 3,
