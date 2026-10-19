@@ -15,14 +15,13 @@ import type { Geom2 } from '@jscad/modeling/src/geometries/geom2';
 import type { Geom3 } from '@jscad/modeling/src/geometries/geom3';
 import { DEFAULTS, type CableGap, type ResolvedSplitMoldParams, type SplitMoldParams } from './params.js';
 
-const { polygon, cylinder } = modeling.primitives;
+const { polygon, cylinder, circle } = modeling.primitives;
+const { hull } = modeling.hulls;
 const { union, subtract } = modeling.booleans;
 const { translate, rotateY, rotateZ } = modeling.transforms;
 const { colorize } = modeling.colors;
 const { extrudeLinear } = modeling.extrusions;
-const { expand } = modeling.expansions;
 const { vectorText } = modeling.text;
-const { path2 } = modeling.geometries;
 const { measureBoundingBox } = modeling.measurements;
 
 /** In JSCAD's built-in vector font, digits stand 1.5x the `height` option. */
@@ -118,12 +117,17 @@ function shellProfile(p: ResolvedSplitMoldParams): Geom2 {
  */
 function label(p: ResolvedSplitMoldParams): Geom3 | null {
   if (p.labelRelief <= 0) return null;
-  const stroke = p.labelSize / 7;
-  const segments = vectorText({ height: p.labelSize / VECTOR_DIGIT_SCALE, input: sizeLabel(p.diameter) });
-  const glyphs = segments.map((points) =>
-    expand({ delta: stroke / 2, corners: 'round', segments: 16 }, path2.fromPoints({}, points as [number, number][])),
-  );
-  let text = union(...glyphs);
+  const penRadius = p.labelSize / 14;
+  const pen = (at: [number, number]) => circle({ radius: penRadius, center: at, segments: 16 });
+  // One rounded bar per straight pen move. Thickening a whole stroke with expand()
+  // instead gives self-crossing outlines (the "8" loops over itself), and merging
+  // those into the flange drops triangles from its top face: an open hole in the STL.
+  const bars = vectorText({ height: p.labelSize / VECTOR_DIGIT_SCALE, input: sizeLabel(p.diameter) })
+    .flatMap((points) => {
+      const pts = points as [number, number][];
+      return pts.slice(1).map((to, i) => hull(pen(pts[i]!), pen(to)));
+    });
+  let text = union(...bars);
   const [[x0], [x1]] = measureBoundingBox(text) as [[number, number, number], [number, number, number]];
   // Centre on the digits (baseline 0 .. labelSize) so a comma's descender doesn't shift them.
   text = translate([-(x0 + x1) / 2, -p.labelSize / 2, 0], text);

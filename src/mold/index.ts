@@ -4,4 +4,4 @@ export * from './params.js';
 export {
   resolveParams, sizeLabel, splitMoldHalves, splitMold, moldBase, splitMoldAssembly,
 } from './engine.js';
-export { MOLD_85X20_CABLE } from './variants.js';
+export { MOLD_85X30_CABLE } from './variants.js';

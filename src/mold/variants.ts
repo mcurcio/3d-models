@@ -7,12 +7,12 @@
 import type { SplitMoldParams } from './params.js';
 
 /**
- * 85 mm cavity, 20 mm deep, with one cable gap on each seam 10 mm above the
+ * 85 mm cavity, 30 mm deep, with one cable gap on each seam 10 mm above the
  * casting floor: Ø3 on the right, Ø5 on the left.
  */
-export const MOLD_85X20_CABLE: SplitMoldParams = {
+export const MOLD_85X30_CABLE: SplitMoldParams = {
   diameter: 85,
-  height: 20,
+  height: 30,
   cableGaps: [
     { side: 'right', z: 10, diameter: 3 },
     { side: 'left', z: 10, diameter: 5 },
