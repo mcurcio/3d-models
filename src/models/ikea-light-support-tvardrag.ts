@@ -4,7 +4,7 @@ import { Model3d, weldTJunctions } from '../core/index.js';
 import { ScrewBuilder, ScrewHeadType, type Screw } from '../hardware/index.js';
 import { mm, type MM } from '../units/index.js';
 
-const { cylinder, polygon } = modeling.primitives;
+const { cuboid, cylinder, polygon } = modeling.primitives;
 const { subtract, union } = modeling.booleans;
 const { extrudeLinear } = modeling.extrusions;
 const { rotateX, translate } = modeling.transforms;
@@ -18,7 +18,8 @@ type Point2 = [number, number];
  * length. The STEP's solid 45° shoulders are replaced by thin triangular gussets at
  * each end, running from the top of the wall to the ear's outer edge.
  * The box the bracket clamps is held lengthwise by a rear wall closing the channel
- * (with a small hole near the bottom, e.g. for a cable) and, at the front, by
+ * (with a cable hole near the bottom, slotted open to the bottom edge so a cable
+ * slides in from below) and, at the front, by
  * triangular braces in the channel's top inner corners. The rear wall sits at z = 0,
  * so the part prints standing on it. Each ear has one screw hole, top face to bottom face.
  */
@@ -43,7 +44,8 @@ export interface TvardragSupportDimensions {
   readonly braceThickness: MM;
   /** Diameter of the hole through the rear wall. */
   readonly rearHoleDiameter: MM;
-  /** Height of the rear hole's centre above the bottom (mounting) face. */
+  /** Height of the rear hole's centre above the bottom (mounting) face; a slot of the
+   *  hole's width runs from there down to the bottom edge. */
   readonly rearHoleHeight: MM;
 }
 
@@ -165,15 +167,26 @@ export class TvardragLightSupport extends Model3d {
     ];
   }
 
-  /** Horizontal (Z) hole through the rear wall, centred across the channel. */
+  /**
+   * Cable hole through the rear wall, centred across the channel, plus a slot of the
+   * same width from the hole down through the bottom edge.
+   */
   private rearHoleCutter(): Geom3 {
     const d = this.dims;
     const { leftWallInner, rightWallInner } = this.stations();
-    // Twice the wall thickness, centred on the wall, so both faces are cut cleanly.
-    return translate(
-      [(leftWallInner + rightWallInner) / 2, d.rearHoleHeight, d.braceThickness / 2],
-      cylinder({ radius: d.rearHoleDiameter / 2, height: 2 * d.braceThickness, segments: 32 }),
+    const centreX = (leftWallInner + rightWallInner) / 2;
+    // Cutters run twice the wall thickness and below the bottom face, so every face is cut cleanly.
+    const depth = 2 * d.braceThickness;
+    const hole = translate(
+      [centreX, d.rearHoleHeight, d.braceThickness / 2],
+      cylinder({ radius: d.rearHoleDiameter / 2, height: depth, segments: 32 }),
     );
+    const slotHeight = d.rearHoleHeight + d.braceThickness;
+    const slot = cuboid({
+      center: [centreX, d.rearHoleHeight - slotHeight / 2, d.braceThickness / 2],
+      size: [d.rearHoleDiameter, slotHeight, depth],
+    });
+    return union(hole, slot);
   }
 
   /** Vertical (Y) through-hole cutters, centred on each ear (length, width and thickness). */
