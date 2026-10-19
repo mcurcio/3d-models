@@ -5,6 +5,9 @@
  * they meet) extruded to full height, unioned with a half-annulus base flange
  * and a raised size label. The other half is the same part rotated 180° about
  * Z; both are laid out split-face to split-face for printing upright.
+ *
+ * The base plate's tongue ring seats in a groove under both flanges, so the
+ * closed mold has a sealed floor and the halves self-centre.
  */
 
 import modeling from '@jscad/modeling';
@@ -12,9 +15,10 @@ import type { Geom2 } from '@jscad/modeling/src/geometries/geom2';
 import type { Geom3 } from '@jscad/modeling/src/geometries/geom3';
 import { DEFAULTS, type ResolvedSplitMoldParams, type SplitMoldParams } from './params.js';
 
-const { polygon } = modeling.primitives;
-const { union } = modeling.booleans;
+const { polygon, cylinder } = modeling.primitives;
+const { union, subtract } = modeling.booleans;
 const { translate, rotateZ } = modeling.transforms;
+const { colorize } = modeling.colors;
 const { extrudeLinear } = modeling.extrusions;
 const { expand } = modeling.expansions;
 const { vectorText } = modeling.text;
@@ -33,6 +37,13 @@ export function resolveParams(params: SplitMoldParams = {}): ResolvedSplitMoldPa
   }
   if (p.height <= p.flangeThickness) {
     throw new Error(`height (${p.height}) must exceed flangeThickness (${p.flangeThickness})`);
+  }
+  const grooveOuter = p.wallThickness + p.sealOffset + p.tongueWidth / 2 + p.sealClearance;
+  if (grooveOuter >= p.flangeReach - 1) {
+    throw new Error(`seal groove (to ${grooveOuter} mm past the cavity) must end 1 mm inside flangeReach (${p.flangeReach})`);
+  }
+  if (p.tongueHeight + p.sealClearance > p.flangeThickness - 0.8) {
+    throw new Error(`seal groove depth must leave 0.8 mm of flange above it (flangeThickness ${p.flangeThickness})`);
   }
   return { ...p, fn: Math.max(16, Math.round(p.fn)) };
 }
@@ -109,25 +120,73 @@ function label(p: ResolvedSplitMoldParams): Geom3 | null {
   return translate([0, 0, p.flangeThickness], extrudeLinear({ height: p.labelRelief }, placed));
 }
 
-/** One mold half (Y >= 0, split face on Y = 0, flange on Z = 0). */
+/** Seal ring radii and depths — the one place the tongue and its groove are sized. */
+function sealRing(p: ResolvedSplitMoldParams) {
+  const centre = p.diameter / 2 + p.wallThickness + p.sealOffset;
+  const groove = p.tongueWidth / 2 + p.sealClearance;
+  return {
+    tongueInner: centre - p.tongueWidth / 2,
+    tongueOuter: centre + p.tongueWidth / 2,
+    grooveInner: centre - groove,
+    grooveOuter: centre + groove,
+    grooveDepth: p.tongueHeight + p.sealClearance,
+  };
+}
+
+/** Full annulus solid between radii r0..r1, spanning z0..z1. */
+function ring(r0: number, r1: number, z0: number, z1: number, fn: number): Geom3 {
+  const h = z1 - z0;
+  const disc = (r: number) => cylinder({ radius: r, height: h, center: [0, 0, z0 + h / 2], segments: fn });
+  return subtract(disc(r1), disc(r0));
+}
+
+/** One mold half (Y >= 0, split face on Y = 0, flange on Z = 0, seal groove underneath). */
 export function splitMoldHalf(params: SplitMoldParams = {}): Geom3 {
   const p = resolveParams(params);
   const rIn = p.diameter / 2;
+  const seal = sealRing(p);
   const shell = extrudeLinear({ height: p.height }, shellProfile(p));
   const flange = extrudeLinear(
     { height: p.flangeThickness },
     halfAnnulus(rIn, rIn + p.flangeReach, p.fn),
   );
   const text = label(p);
-  return text ? union(shell, flange, text) : union(shell, flange);
+  const body = text ? union(shell, flange, text) : union(shell, flange);
+  // Cutter starts 1 mm below the bed so the groove opens cleanly through the underside.
+  return subtract(body, ring(seal.grooveInner, seal.grooveOuter, -1, seal.grooveDepth, p.fn));
 }
 
-/** Both halves laid out split-face to split-face, `printGap` apart, ready to print. */
+/** Base plate: a floor under the cavity with the seal tongue standing on it. */
+export function moldBase(params: SplitMoldParams = {}): Geom3 {
+  const p = resolveParams(params);
+  const seal = sealRing(p);
+  const disc = cylinder({
+    radius: p.diameter / 2 + p.flangeReach,
+    height: p.baseThickness,
+    center: [0, 0, p.baseThickness / 2],
+    segments: p.fn,
+  });
+  // Tongue overlaps the disc by 1 mm so the union fuses instead of meeting face-to-face.
+  return union(disc, ring(seal.tongueInner, seal.tongueOuter, p.baseThickness - 1, p.baseThickness + p.tongueHeight, p.fn));
+}
+
+/** Both shell halves laid out split-face to split-face, `printGap` apart, ready to print. */
 export function splitMold(params: SplitMoldParams = {}): Geom3[] {
   const p = resolveParams(params);
   const half = splitMoldHalf(p);
   return [
     translate([0, p.printGap / 2, 0], half),
     translate([0, -p.printGap / 2, 0], rotateZ(Math.PI, half)),
+  ];
+}
+
+/** Closed mold as poured: both halves seated on the base plate (a preview, not a print layout). */
+export function splitMoldAssembly(params: SplitMoldParams = {}): Geom3[] {
+  const p = resolveParams(params);
+  const half = translate([0, 0, p.baseThickness], splitMoldHalf(p));
+  return [
+    colorize([0.55, 0.55, 0.6], moldBase(p)),
+    colorize([0.2, 0.45, 0.7], half),
+    colorize([0.3, 0.6, 0.85], rotateZ(Math.PI, half)),
   ];
 }

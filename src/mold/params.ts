@@ -6,6 +6,10 @@
  * project (the 3mf carried no mesh): every size shares the same wall, flange,
  * ear and height values; only the cavity diameter changes.
  *
+ * The assembly adds a base plate (not in the source, whose bottom was open):
+ * a tongue ring on the plate seats in a groove under the shell flange, sealing
+ * the floor against thin resins and centring the two halves.
+ *
  * Frame of reference: Z up from the bed (0 = flange underside), the split plane
  * is Y = 0, a single half occupies Y >= 0, and the cavity axis is the Z axis.
  */
@@ -31,6 +35,16 @@ export interface SplitMoldParams {
   labelRelief?: number;
   /** Gap between the two halves on the print bed (mm). */
   printGap?: number;
+  /** Base plate thickness under the cavity (mm). */
+  baseThickness?: number;
+  /** Width of the seal tongue standing on the base plate (mm). */
+  tongueWidth?: number;
+  /** Height of the seal tongue; the flange groove takes it from below (mm). */
+  tongueHeight?: number;
+  /** Radial distance from the shell's outer wall to the tongue centreline (mm). */
+  sealOffset?: number;
+  /** Extra room per side in the groove, for a bead of sealant (mm). */
+  sealClearance?: number;
   /** Facets around the cavity. */
   fn?: number;
 }
@@ -48,6 +62,11 @@ export const DEFAULTS: ResolvedSplitMoldParams = {
   labelSize: 9,
   labelRelief: 1,
   printGap: 5,
+  baseThickness: 3,
+  tongueWidth: 2,
+  tongueHeight: 1.5,
+  sealOffset: 3,
+  sealClearance: 0.2,
   fn: 128,
 };
 
