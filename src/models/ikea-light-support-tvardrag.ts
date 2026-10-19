@@ -5,7 +5,7 @@ import { ScrewBuilder, ScrewHeadType, type Screw } from '../hardware/index.js';
 import { mm, type MM } from '../units/index.js';
 
 const { polygon } = modeling.primitives;
-const { subtract } = modeling.booleans;
+const { subtract, union } = modeling.booleans;
 const { extrudeLinear } = modeling.extrusions;
 const { rotateX, translate } = modeling.transforms;
 
@@ -16,6 +16,8 @@ type Point2 = [number, number];
  * measured from ikea-light-support-tvardrag.step (a single 2D profile extruded 50 mm),
  * shortened to half that length. The channel opens downward (-Y); the profile is
  * symmetric about its centre line. Each flange has one screw hole, top to bottom face.
+ * Triangular braces fill the channel's top inner corners at both open ends, so the
+ * box the bracket clamps cannot slide out along the length.
  */
 export interface TvardragSupportDimensions {
   /** Inner channel width, between the side walls. */
@@ -34,6 +36,10 @@ export interface TvardragSupportDimensions {
   readonly shoulderHeight: MM;
   /** Extrusion length. */
   readonly length: MM;
+  /** Leg length of each triangular corner brace (along the wall and along the top). */
+  readonly cornerBraceLeg: MM;
+  /** Brace thickness along the length. */
+  readonly cornerBraceThickness: MM;
 }
 
 export const tvardragSupportDimensions: TvardragSupportDimensions = {
@@ -45,6 +51,8 @@ export const tvardragSupportDimensions: TvardragSupportDimensions = {
   flangeLength: mm(8),
   shoulderHeight: mm(10),
   length: mm(25),
+  cornerBraceLeg: mm(6),
+  cornerBraceThickness: mm(2),
 };
 
 /** Wood screw through each flange; pan head bears on the flange top (2 mm is too thin to recess a head). */
@@ -91,6 +99,30 @@ export class TvardragLightSupport extends Model3d {
     ];
   }
 
+  /** The two top inner corner triangles of the channel, counter-clockwise. */
+  private cornerBraceProfiles(): Point2[][] {
+    const d = this.dims;
+    const leftWallInner = d.flangeLength + d.shoulderHeight + d.wallThickness;
+    const rightWallInner = leftWallInner + d.channelWidth;
+    const ceiling = d.channelHeight;
+    const leg = d.cornerBraceLeg;
+
+    return [
+      [[leftWallInner, ceiling - leg], [leftWallInner + leg, ceiling], [leftWallInner, ceiling]],
+      [[rightWallInner, ceiling - leg], [rightWallInner, ceiling], [rightWallInner - leg, ceiling]],
+    ];
+  }
+
+  /** Corner braces flush with each open end. */
+  private cornerBraces(): Geom3[] {
+    const d = this.dims;
+    const ends = [0, d.length - d.cornerBraceThickness];
+    return this.cornerBraceProfiles().flatMap((points) => {
+      const brace = extrudeLinear({ height: d.cornerBraceThickness }, polygon({ points }));
+      return ends.map((z) => translate([0, 0, z], brace));
+    });
+  }
+
   /** Hole centres in X: the middle of each flat flange. */
   private screwHoleXs(): [number, number] {
     const d = this.dims;
@@ -108,7 +140,8 @@ export class TvardragLightSupport extends Model3d {
   }
 
   render(): Geom3 {
-    const body = extrudeLinear({ height: this.dims.length }, polygon({ points: this.profile() }));
+    const channel = extrudeLinear({ height: this.dims.length }, polygon({ points: this.profile() }));
+    const body = union(channel, ...this.cornerBraces());
     return subtract(body, ...this.screwHoleCutters());
   }
 }
