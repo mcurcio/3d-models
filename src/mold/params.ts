@@ -67,10 +67,6 @@ export interface SplitMoldParams {
   riserSpokes?: number;
   /** Spoke thickness (mm). */
   spokeThickness?: number;
-  /** How far the riser ring rises into the groove under the plate, locating it (mm). */
-  locatorHeight?: number;
-  /** Room per side between the riser ring and its groove under the plate (mm). */
-  locatorClearance?: number;
   /** Width of the seal tongue standing on the base plate (mm). */
   tongueWidth?: number;
   /** Height of the seal tongue; the flange groove takes it from below (mm). */
@@ -104,8 +100,6 @@ export const DEFAULTS: ResolvedSplitMoldParams = {
   riserWall: 2.4,
   riserSpokes: 6,
   spokeThickness: 2,
-  locatorHeight: 1,
-  locatorClearance: 0.2,
   tongueWidth: 2,
   tongueHeight: 1.5,
   sealOffset: 3,

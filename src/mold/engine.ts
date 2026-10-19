@@ -49,7 +49,7 @@ export function resolveParams(params: SplitMoldParams = {}): ResolvedSplitMoldPa
   return { ...p, fn: Math.max(16, Math.round(p.fn)) };
 }
 
-/** The riser must have height, fit inside the plate, and its groove must leave plate above it. */
+/** The riser must have height and fit inside the plate with room for its wall and hub. */
 function assertRiser(p: ResolvedSplitMoldParams): void {
   if (p.baseHeight < p.baseThickness + 2) {
     throw new Error(`baseHeight (${p.baseHeight}) must exceed baseThickness (${p.baseThickness}) by at least 2 mm`);
@@ -60,9 +60,6 @@ function assertRiser(p: ResolvedSplitMoldParams): void {
   }
   if (!Number.isInteger(p.riserSpokes) || p.riserSpokes < 3) {
     throw new Error(`riserSpokes must be a whole number >= 3 (got ${p.riserSpokes})`);
-  }
-  if (p.locatorHeight + p.locatorClearance > p.baseThickness - 1) {
-    throw new Error(`locator groove must leave 1 mm of plate above it (baseThickness ${p.baseThickness})`);
   }
 }
 
@@ -221,28 +218,16 @@ export function baseTop(params: SplitMoldParams = {}): number {
   return resolveParams(params).baseHeight;
 }
 
-/** Riser ring radii and the plate groove it locates in — the one place both are sized. */
+/** Riser ring radii and height — the one place the riser is sized. */
 function riserRing(p: ResolvedSplitMoldParams) {
   const outer = p.diameter / 2 + p.flangeReach - p.riserInset;
-  const inner = outer - p.riserWall;
-  return {
-    outer,
-    inner,
-    height: p.baseHeight - p.baseThickness,
-    grooveInner: inner - p.locatorClearance,
-    grooveOuter: outer + p.locatorClearance,
-    grooveDepth: p.locatorHeight + p.locatorClearance,
-  };
+  return { outer, inner: outer - p.riserWall, height: p.baseHeight - p.baseThickness };
 }
 
-/**
- * Base plate (printed flat): a floor under the cavity with the seal tongue standing
- * on top, and underneath a groove the riser ring locates in.
- */
+/** Base plate (printed flat): a floor under the cavity with the seal tongue on top; flat underneath. */
 export function moldBase(params: SplitMoldParams = {}): Geom3 {
   const p = resolveParams(params);
   const seal = sealRing(p);
-  const riser = riserRing(p);
   const disc = cylinder({
     radius: p.diameter / 2 + p.flangeReach,
     height: p.baseThickness,
@@ -250,19 +235,19 @@ export function moldBase(params: SplitMoldParams = {}): Geom3 {
     segments: p.fn,
   });
   // Tongue overlaps the disc by 1 mm so the union fuses instead of meeting face-to-face.
-  const plate = union(disc, ring(seal.tongueInner, seal.tongueOuter, p.baseThickness - 1, p.baseThickness + p.tongueHeight, p.fn));
-  return subtract(plate, ring(riser.grooveInner, riser.grooveOuter, -1, riser.grooveDepth, p.fn));
+  return union(disc, ring(seal.tongueInner, seal.tongueOuter, p.baseThickness - 1, p.baseThickness + p.tongueHeight, p.fn));
 }
 
 /**
- * Riser (printed upright, no supports): an open ring wall with spokes to a hub. The
- * spokes carry the plate; the ring rises `locatorHeight` into the plate's groove so the
- * plate can't slide; the space outside the ring, under the plate's rim, is for clip legs.
+ * Riser (printed upright, no supports): an open ring wall with spokes to a hub, all
+ * ending in one flat top the plate's flat underside rests on — carried all the way round
+ * by the ring. Nothing locks the two together; the clamped mold's weight holds them.
+ * The space outside the ring, under the plate's rim, is for clip legs.
  */
 export function moldRiser(params: SplitMoldParams = {}): Geom3 {
   const p = resolveParams(params);
   const r = riserRing(p);
-  const wall = ring(r.inner, r.outer, 0, r.height + p.locatorHeight, p.fn);
+  const wall = ring(r.inner, r.outer, 0, r.height, p.fn);
   const hub = cylinder({ radius: 2 * p.spokeThickness, height: r.height, center: [0, 0, r.height / 2], segments: 32 });
   // Each spoke runs from the hub 1 mm into the ring wall so the union fuses.
   const spokeLength = r.inner + 1;
