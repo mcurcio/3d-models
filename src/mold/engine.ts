@@ -44,6 +44,10 @@ export function resolveParams(params: SplitMoldParams = {}): ResolvedSplitMoldPa
   if (p.tongueHeight + p.sealClearance > p.flangeThickness - 0.8) {
     throw new Error(`seal groove depth must leave 0.8 mm of flange above it (flangeThickness ${p.flangeThickness})`);
   }
+  if (p.footHeight < 0) throw new Error(`footHeight must be >= 0 (got ${p.footHeight})`);
+  if (p.footHeight > 0 && (p.footInset < 0 || p.footInset >= p.diameter / 2 + p.flangeReach - 1)) {
+    throw new Error(`footInset (${p.footInset}) must leave a foot at least 1 mm in radius`);
+  }
   for (const gap of p.cableGaps) assertCableGap(p, gap);
   return { ...p, fn: Math.max(16, Math.round(p.fn)) };
 }
@@ -198,18 +202,32 @@ export function splitMoldHalves(params: SplitMoldParams = {}): [Geom3, Geom3] {
   return [subtract(a, cutters), subtract(b, cutters)];
 }
 
-/** Base plate: a floor under the cavity with the seal tongue standing on it. */
+/** Height of the base plate's top — the casting floor the shell halves stand on. */
+export function baseTop(params: SplitMoldParams = {}): number {
+  const p = resolveParams(params);
+  return p.footHeight + p.baseThickness;
+}
+
+/**
+ * Base plate: a floor under the cavity with the seal tongue standing on it, raised
+ * on a smaller foot so clips gripping the plate's edge hang clear of the table.
+ */
 export function moldBase(params: SplitMoldParams = {}): Geom3 {
   const p = resolveParams(params);
   const seal = sealRing(p);
-  const disc = cylinder({
-    radius: p.diameter / 2 + p.flangeReach,
-    height: p.baseThickness,
-    center: [0, 0, p.baseThickness / 2],
-    segments: p.fn,
-  });
-  // Tongue overlaps the disc by 1 mm so the union fuses instead of meeting face-to-face.
-  return union(disc, ring(seal.tongueInner, seal.tongueOuter, p.baseThickness - 1, p.baseThickness + p.tongueHeight, p.fn));
+  const reach = p.diameter / 2 + p.flangeReach;
+  const top = baseTop(p);
+  const parts = [
+    cylinder({ radius: reach, height: p.baseThickness, center: [0, 0, top - p.baseThickness / 2], segments: p.fn }),
+    // Tongue overlaps the disc by 1 mm so the union fuses instead of meeting face-to-face.
+    ring(seal.tongueInner, seal.tongueOuter, top - 1, top + p.tongueHeight, p.fn),
+  ];
+  if (p.footHeight > 0) {
+    // Foot runs up into the disc for the same reason.
+    const footTop = p.footHeight + Math.min(1, p.baseThickness / 2);
+    parts.push(cylinder({ radius: reach - p.footInset, height: footTop, center: [0, 0, footTop / 2], segments: p.fn }));
+  }
+  return union(...parts);
 }
 
 /** Both shell halves laid out split-face to split-face, `printGap` apart, ready to print. */
@@ -222,7 +240,7 @@ export function splitMold(params: SplitMoldParams = {}): Geom3[] {
 /** Closed mold as poured: both halves seated on the base plate (a preview, not a print layout). */
 export function splitMoldAssembly(params: SplitMoldParams = {}): Geom3[] {
   const p = resolveParams(params);
-  const [a, b] = splitMoldHalves(p).map((half) => translate([0, 0, p.baseThickness], half));
+  const [a, b] = splitMoldHalves(p).map((half) => translate([0, 0, baseTop(p)], half));
   return [
     colorize([0.55, 0.55, 0.6], moldBase(p)),
     colorize([0.2, 0.45, 0.7], a!),

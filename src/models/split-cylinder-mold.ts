@@ -48,6 +48,8 @@ export const getParameterDefinitions = (): ParameterDefinition[] => [
   { name: 'flangeThickness', type: 'number', initial: DEFAULTS.flangeThickness, caption: 'Flange thickness (mm):' },
   { name: 'earThickness', type: 'number', initial: DEFAULTS.earThickness, caption: 'Ear thickness (mm):' },
   { name: 'baseThickness', type: 'number', initial: DEFAULTS.baseThickness, caption: 'Base plate thickness (mm):' },
+  { name: 'footHeight', type: 'number', initial: DEFAULTS.footHeight, caption: 'Base foot height (mm, 0 = none):' },
+  { name: 'footInset', type: 'number', initial: DEFAULTS.footInset, caption: 'Foot inset from base edge (mm):' },
   { name: 'sealClearance', type: 'number', initial: DEFAULTS.sealClearance, caption: 'Seal groove clearance per side (mm):' },
   { name: 'labelRelief', type: 'number', initial: DEFAULTS.labelRelief, caption: 'Label relief (mm, 0 = none):' },
   { name: 'fn', type: 'number', initial: DEFAULTS.fn, caption: 'Roundness facets:' },

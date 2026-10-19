@@ -18,7 +18,8 @@ d, params_path, parts = args[0], args[1], args[2:]
 p = json.load(open(params_path))
 r_in = p['diameter'] / 2
 reach = r_in + p['flangeReach']
-z_top = p['baseThickness'] + p['height']
+floor = p.get('footHeight', 0) + p['baseThickness']  # casting floor = base plate top
+z_top = floor + p['height']
 
 xs = np.arange(-reach - 2, reach + 2, RES) + RES * 0.37   # off-grid centres avoid edge hits
 ys = np.arange(-reach - 2, reach + 2, RES) + RES * 0.61
@@ -67,10 +68,10 @@ blocked = solid | ((Z >= z_top - 0.5) & (R <= r_in + 0.5))
 if plug:
     for g in p['cableGaps']:
         sign = 1 if g['side'] == 'right' else -1
-        bore = (np.hypot(Y, Z - (p['baseThickness'] + g['z'])) <= g['diameter'] / 2 + RES) & (sign * X > 0)
+        bore = (np.hypot(Y, Z - (floor + g['z'])) <= g['diameter'] / 2 + RES) & (sign * X > 0)
         blocked |= bore
 
-seed = (np.argmin(abs(xs)), np.argmin(abs(ys)), np.argmin(abs(zs - (p['baseThickness'] + p['height'] / 2))))
+seed = (np.argmin(abs(xs)), np.argmin(abs(ys)), np.argmin(abs(zs - (floor + p['height'] / 2))))
 assert not blocked[seed], 'seed is inside material'
 free = ~blocked
 outside = (R > reach + 0.5) | (Z < -0.5)

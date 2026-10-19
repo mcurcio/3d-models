@@ -52,6 +52,10 @@ export interface SplitMoldParams {
   printGap?: number;
   /** Base plate thickness under the cavity (mm). */
   baseThickness?: number;
+  /** Height of the foot under the base plate, room for clip jaws (mm, 0 = no foot). */
+  footHeight?: number;
+  /** How far the foot's edge sits in from the base plate's edge — the clips' reach (mm). */
+  footInset?: number;
   /** Width of the seal tongue standing on the base plate (mm). */
   tongueWidth?: number;
   /** Height of the seal tongue; the flange groove takes it from below (mm). */
@@ -80,6 +84,8 @@ export const DEFAULTS: ResolvedSplitMoldParams = {
   labelRelief: 1,
   printGap: 5,
   baseThickness: 3,
+  footHeight: 3,
+  footInset: 15,
   tongueWidth: 2,
   tongueHeight: 1.5,
   sealOffset: 3,
