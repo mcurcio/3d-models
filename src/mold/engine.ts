@@ -13,11 +13,11 @@
 import modeling from '@jscad/modeling';
 import type { Geom2 } from '@jscad/modeling/src/geometries/geom2';
 import type { Geom3 } from '@jscad/modeling/src/geometries/geom3';
-import { DEFAULTS, type ResolvedSplitMoldParams, type SplitMoldParams } from './params.js';
+import { DEFAULTS, type CableGap, type ResolvedSplitMoldParams, type SplitMoldParams } from './params.js';
 
 const { polygon, cylinder } = modeling.primitives;
 const { union, subtract } = modeling.booleans;
-const { translate, rotateZ } = modeling.transforms;
+const { translate, rotateY, rotateZ } = modeling.transforms;
 const { colorize } = modeling.colors;
 const { extrudeLinear } = modeling.extrusions;
 const { expand } = modeling.expansions;
@@ -45,7 +45,19 @@ export function resolveParams(params: SplitMoldParams = {}): ResolvedSplitMoldPa
   if (p.tongueHeight + p.sealClearance > p.flangeThickness - 0.8) {
     throw new Error(`seal groove depth must leave 0.8 mm of flange above it (flangeThickness ${p.flangeThickness})`);
   }
+  for (const gap of p.cableGaps) assertCableGap(p, gap);
   return { ...p, fn: Math.max(16, Math.round(p.fn)) };
+}
+
+/** A gap must clear the flange (or it breaks the floor seal) and stay below the top. */
+function assertCableGap(p: ResolvedSplitMoldParams, gap: CableGap): void {
+  const where = `cable gap (${gap.side}, z ${gap.z}, Ø${gap.diameter})`;
+  if (gap.side !== 'left' && gap.side !== 'right') throw new Error(`${where}: side must be 'left' or 'right'`);
+  if (!(gap.diameter > 0)) throw new Error(`${where}: diameter must be > 0`);
+  if (gap.z - gap.diameter / 2 < p.flangeThickness) {
+    throw new Error(`${where}: bottom edge must clear the ${p.flangeThickness} mm flange`);
+  }
+  if (gap.z + gap.diameter / 2 > p.height) throw new Error(`${where}: top edge is above the ${p.height} mm mold`);
 }
 
 function stripUndefined<T extends object>(o: T): Partial<T> {
@@ -140,9 +152,8 @@ function ring(r0: number, r1: number, z0: number, z1: number, fn: number): Geom3
   return subtract(disc(r1), disc(r0));
 }
 
-/** One mold half (Y >= 0, split face on Y = 0, flange on Z = 0, seal groove underneath). */
-export function splitMoldHalf(params: SplitMoldParams = {}): Geom3 {
-  const p = resolveParams(params);
+/** One uncut mold half (Y >= 0, split face on Y = 0, flange on Z = 0, seal groove underneath). */
+function moldHalf(p: ResolvedSplitMoldParams): Geom3 {
   const rIn = p.diameter / 2;
   const seal = sealRing(p);
   const shell = extrudeLinear({ height: p.height }, shellProfile(p));
@@ -154,6 +165,33 @@ export function splitMoldHalf(params: SplitMoldParams = {}): Geom3 {
   const body = text ? union(shell, flange, text) : union(shell, flange);
   // Cutter starts 1 mm below the bed so the groove opens cleanly through the underside.
   return subtract(body, ring(seal.grooveInner, seal.grooveOuter, -1, seal.grooveDepth, p.fn));
+}
+
+/**
+ * Cutter for one cable gap, in the closed-mold frame: a round bore on the
+ * seam (Y = 0) running radially from inside the cavity out past the ear tip.
+ */
+function cableGapCutter(p: ResolvedSplitMoldParams, gap: CableGap): Geom3 {
+  const rIn = p.diameter / 2;
+  const reach = rIn + p.flangeReach;
+  const length = reach - rIn + 2;
+  const sign = gap.side === 'right' ? 1 : -1;
+  const bore = rotateY(Math.PI / 2, cylinder({ radius: gap.diameter / 2, height: length, segments: 48 }));
+  return translate([(sign * (rIn + reach)) / 2, 0, gap.z], bore);
+}
+
+/**
+ * Both halves in the closed-mold frame — A on Y >= 0, B (A turned 180° about Z)
+ * on Y <= 0 — with every cable gap cut from both, so a gap lands on its named
+ * seam even though B is the rotated part.
+ */
+export function splitMoldHalves(params: SplitMoldParams = {}): [Geom3, Geom3] {
+  const p = resolveParams(params);
+  const a = moldHalf(p);
+  const b = rotateZ(Math.PI, a);
+  if (p.cableGaps.length === 0) return [a, b];
+  const cutters = union(...p.cableGaps.map((gap) => cableGapCutter(p, gap)));
+  return [subtract(a, cutters), subtract(b, cutters)];
 }
 
 /** Base plate: a floor under the cavity with the seal tongue standing on it. */
@@ -173,20 +211,17 @@ export function moldBase(params: SplitMoldParams = {}): Geom3 {
 /** Both shell halves laid out split-face to split-face, `printGap` apart, ready to print. */
 export function splitMold(params: SplitMoldParams = {}): Geom3[] {
   const p = resolveParams(params);
-  const half = splitMoldHalf(p);
-  return [
-    translate([0, p.printGap / 2, 0], half),
-    translate([0, -p.printGap / 2, 0], rotateZ(Math.PI, half)),
-  ];
+  const [a, b] = splitMoldHalves(p);
+  return [translate([0, p.printGap / 2, 0], a), translate([0, -p.printGap / 2, 0], b)];
 }
 
 /** Closed mold as poured: both halves seated on the base plate (a preview, not a print layout). */
 export function splitMoldAssembly(params: SplitMoldParams = {}): Geom3[] {
   const p = resolveParams(params);
-  const half = translate([0, 0, p.baseThickness], splitMoldHalf(p));
+  const [a, b] = splitMoldHalves(p).map((half) => translate([0, 0, p.baseThickness], half));
   return [
     colorize([0.55, 0.55, 0.6], moldBase(p)),
-    colorize([0.2, 0.45, 0.7], half),
-    colorize([0.3, 0.6, 0.85], rotateZ(Math.PI, half)),
+    colorize([0.2, 0.45, 0.7], a!),
+    colorize([0.3, 0.6, 0.85], b!),
   ];
 }

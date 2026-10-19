@@ -11,12 +11,21 @@
  * these two halves plus the base plate (split-cylinder-mold-base.ts), whose
  * tongue seals the floor. `splitMoldAssembly(params)` gives the closed mold
  * for previewing; it is not a print layout.
+ *
+ * Cable pass-throughs sit on the seams, any number per side (code-only, like
+ * the cleat's hole lists):
+ *   splitMold({ cableGaps: [
+ *     { side: 'right', z: 20, diameter: 6 },
+ *     { side: 'right', z: 50, diameter: 8 },
+ *     { side: 'left', z: 35, diameter: 5 },
+ *   ] })
+ * `z` is the hole centre above the casting floor; the base is unaffected.
  */
 
 import type { Geom3 } from '@jscad/modeling/src/geometries/geom3';
 import { DEFAULTS, splitMold, type SplitMoldParams } from '../mold/index.js';
 
-export { splitMold, splitMoldHalf, moldBase, splitMoldAssembly, SOURCE_SIZES_MM } from '../mold/index.js';
+export { splitMold, splitMoldHalves, moldBase, splitMoldAssembly, SOURCE_SIZES_MM } from '../mold/index.js';
 
 export function main(params: SplitMoldParams = {}): Geom3[] {
   return splitMold(params);

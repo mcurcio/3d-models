@@ -14,6 +14,21 @@
  * is Y = 0, a single half occupies Y >= 0, and the cavity axis is the Z axis.
  */
 
+/** Which seam of the closed mold: the +X ear pair ('right') or the -X pair ('left'). */
+export type MoldSide = 'left' | 'right';
+
+/**
+ * A round pass-through for a cable, centred on a seam so each half carries a
+ * half-round notch and the halves close around the cable.
+ */
+export interface CableGap {
+  side: MoldSide;
+  /** Height of the hole centre above the casting floor (the flange underside), mm. */
+  z: number;
+  /** Hole diameter (mm) — cable diameter plus whatever room the sealant needs. */
+  diameter: number;
+}
+
 export interface SplitMoldParams {
   /** Cavity (casting) diameter in mm — the size the label names. */
   diameter?: number;
@@ -45,6 +60,8 @@ export interface SplitMoldParams {
   sealOffset?: number;
   /** Extra room per side in the groove, for a bead of sealant (mm). */
   sealClearance?: number;
+  /** Cable pass-throughs on the seams, any number per side (code-only; not a viewer knob). */
+  cableGaps?: readonly CableGap[];
   /** Facets around the cavity. */
   fn?: number;
 }
@@ -67,6 +84,7 @@ export const DEFAULTS: ResolvedSplitMoldParams = {
   tongueHeight: 1.5,
   sealOffset: 3,
   sealClearance: 0.2,
+  cableGaps: [],
   fn: 128,
 };
 

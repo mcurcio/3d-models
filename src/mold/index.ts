@@ -2,5 +2,5 @@
 
 export * from './params.js';
 export {
-  resolveParams, sizeLabel, splitMoldHalf, splitMold, moldBase, splitMoldAssembly,
+  resolveParams, sizeLabel, splitMoldHalves, splitMold, moldBase, splitMoldAssembly,
 } from './engine.js';
