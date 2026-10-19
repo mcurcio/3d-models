@@ -1,6 +1,6 @@
 import modeling from '@jscad/modeling';
 import type { Geom3 } from '@jscad/modeling/src/geometries/geom3';
-import { Model3d } from '../core/index.js';
+import { Model3d, weldTJunctions } from '../core/index.js';
 import { ScrewBuilder, ScrewHeadType, type Screw } from '../hardware/index.js';
 import { mm, type MM } from '../units/index.js';
 
@@ -12,12 +12,14 @@ const { rotateX, translate } = modeling.transforms;
 type Point2 = [number, number];
 
 /**
- * Hat-channel profile of the IKEA TVÄRDRAG wardrobe-light support bracket,
- * measured from ikea-light-support-tvardrag.step (a single 2D profile extruded 50 mm),
- * shortened to half that length. The channel opens downward (-Y); the profile is
- * symmetric about its centre line. Each flange has one screw hole, top to bottom face.
+ * IKEA TVÄRDRAG wardrobe-light support bracket: a hat channel (opening downward, -Y)
+ * with a flat ear on each side, symmetric about its centre line. Base dimensions are
+ * measured from ikea-light-support-tvardrag.step (extruded 50 mm), shortened to half
+ * that length. The STEP's solid 45° shoulders are replaced by thin triangular gussets
+ * at each open end, running from the top of the wall to the ear's outer edge.
  * Triangular braces fill the channel's top inner corners at both open ends, so the
- * box the bracket clamps cannot slide out along the length.
+ * box the bracket clamps cannot slide out along the length. Each ear has one screw
+ * hole, top face to bottom face.
  */
 export interface TvardragSupportDimensions {
   /** Inner channel width, between the side walls. */
@@ -28,18 +30,18 @@ export interface TvardragSupportDimensions {
   readonly wallThickness: MM;
   /** Top (web) thickness above the channel. */
   readonly topThickness: MM;
-  /** Flange thickness. */
+  /** Ear (flange) thickness. */
   readonly flangeThickness: MM;
-  /** Flat flange length outboard of the 45° shoulder. */
+  /** Ear length, from its outer edge to the side wall's outer face. */
   readonly flangeLength: MM;
-  /** Height of the 45° shoulder above the flange top. */
-  readonly shoulderHeight: MM;
+  /** Screw-hole centre, measured in from the ear's outer edge. */
+  readonly screwHoleInset: MM;
   /** Extrusion length. */
   readonly length: MM;
-  /** Leg length of each triangular corner brace (along the wall and along the top). */
+  /** Leg length of each triangular inner corner brace (along the wall and along the top). */
   readonly cornerBraceLeg: MM;
-  /** Brace thickness along the length. */
-  readonly cornerBraceThickness: MM;
+  /** Thickness, along the length, of every end brace and ear gusset. */
+  readonly braceThickness: MM;
 }
 
 export const tvardragSupportDimensions: TvardragSupportDimensions = {
@@ -48,11 +50,11 @@ export const tvardragSupportDimensions: TvardragSupportDimensions = {
   wallThickness: mm(2),
   topThickness: mm(4),
   flangeThickness: mm(2),
-  flangeLength: mm(8),
-  shoulderHeight: mm(10),
+  flangeLength: mm(18),
+  screwHoleInset: mm(4),
   length: mm(25),
   cornerBraceLeg: mm(6),
-  cornerBraceThickness: mm(2),
+  braceThickness: mm(2),
 };
 
 /** Wood screw through each flange; pan head bears on the flange top (2 mm is too thin to recess a head). */
@@ -60,6 +62,17 @@ export const tvardragFlangeScrew: Screw = new ScrewBuilder()
   .withThreads(3.5, 10)
   .withHead(ScrewHeadType.Pan, 7, 2.5)
   .build();
+
+/** X positions of the wall faces and the part's overall extents. */
+interface Stations {
+  readonly leftWallOuter: number;
+  readonly leftWallInner: number;
+  readonly rightWallInner: number;
+  readonly rightWallOuter: number;
+  readonly width: number;
+  readonly flangeTop: number;
+  readonly top: number;
+}
 
 export class TvardragLightSupport extends Model3d {
   constructor(
@@ -69,80 +82,84 @@ export class TvardragLightSupport extends Model3d {
     super();
   }
 
-  /** Closed outline in XY, counter-clockwise from the left flange's bottom corner. */
-  profile(): Point2[] {
+  private stations(): Stations {
     const d = this.dims;
-    const flangeTop = d.flangeThickness;
-    const shoulderTop = flangeTop + d.shoulderHeight;
-    const top = d.channelHeight + d.topThickness;
-    const leftWallOuter = d.flangeLength + d.shoulderHeight;
+    const leftWallOuter = d.flangeLength;
     const leftWallInner = leftWallOuter + d.wallThickness;
     const rightWallInner = leftWallInner + d.channelWidth;
     const rightWallOuter = rightWallInner + d.wallThickness;
-    const width = rightWallOuter + d.shoulderHeight + d.flangeLength;
+    return {
+      leftWallOuter,
+      leftWallInner,
+      rightWallInner,
+      rightWallOuter,
+      width: rightWallOuter + d.flangeLength,
+      flangeTop: d.flangeThickness,
+      top: d.channelHeight + d.topThickness,
+    };
+  }
+
+  /** Closed outline in XY, counter-clockwise from the left ear's bottom corner. */
+  profile(): Point2[] {
+    const { leftWallOuter, leftWallInner, rightWallInner, rightWallOuter, width, flangeTop, top } =
+      this.stations();
+    const { channelHeight } = this.dims;
 
     return [
       [0, 0],
       [leftWallInner, 0],
-      [leftWallInner, d.channelHeight],
-      [rightWallInner, d.channelHeight],
+      [leftWallInner, channelHeight],
+      [rightWallInner, channelHeight],
       [rightWallInner, 0],
       [width, 0],
       [width, flangeTop],
-      [width - d.flangeLength, flangeTop],
-      [rightWallOuter, shoulderTop],
+      [rightWallOuter, flangeTop],
       [rightWallOuter, top],
       [leftWallOuter, top],
-      [leftWallOuter, shoulderTop],
-      [d.flangeLength, flangeTop],
+      [leftWallOuter, flangeTop],
       [0, flangeTop],
     ];
   }
 
-  /** The two top inner corner triangles of the channel, counter-clockwise. */
-  private cornerBraceProfiles(): Point2[][] {
-    const d = this.dims;
-    const leftWallInner = d.flangeLength + d.shoulderHeight + d.wallThickness;
-    const rightWallInner = leftWallInner + d.channelWidth;
-    const ceiling = d.channelHeight;
-    const leg = d.cornerBraceLeg;
+  /** Inner channel corner braces and outer ear gussets, counter-clockwise triangles. */
+  private braceProfiles(): Point2[][] {
+    const { leftWallOuter, leftWallInner, rightWallInner, rightWallOuter, width, flangeTop, top } =
+      this.stations();
+    const ceiling = this.dims.channelHeight;
+    const leg = this.dims.cornerBraceLeg;
 
     return [
       [[leftWallInner, ceiling - leg], [leftWallInner + leg, ceiling], [leftWallInner, ceiling]],
       [[rightWallInner, ceiling - leg], [rightWallInner, ceiling], [rightWallInner - leg, ceiling]],
+      [[0, flangeTop], [leftWallOuter, flangeTop], [leftWallOuter, top]],
+      [[width, flangeTop], [rightWallOuter, top], [rightWallOuter, flangeTop]],
     ];
   }
 
-  /** Corner braces flush with each open end. */
-  private cornerBraces(): Geom3[] {
+  /** Every brace, flush with each open end. */
+  private braces(): Geom3[] {
     const d = this.dims;
-    const ends = [0, d.length - d.cornerBraceThickness];
-    return this.cornerBraceProfiles().flatMap((points) => {
-      const brace = extrudeLinear({ height: d.cornerBraceThickness }, polygon({ points }));
+    const ends = [0, d.length - d.braceThickness];
+    return this.braceProfiles().flatMap((points) => {
+      const brace = extrudeLinear({ height: d.braceThickness }, polygon({ points }));
       return ends.map((z) => translate([0, 0, z], brace));
     });
   }
 
-  /** Hole centres in X: the middle of each flat flange. */
-  private screwHoleXs(): [number, number] {
-    const d = this.dims;
-    const width = 2 * (d.flangeLength + d.shoulderHeight + d.wallThickness) + d.channelWidth;
-    return [d.flangeLength / 2, width - d.flangeLength / 2];
-  }
-
-  /** Vertical (Y) through-hole cutters, centred in each flange's thickness and the part's length. */
+  /** Vertical (Y) through-hole cutters, centred in each ear's thickness and the part's length. */
   private screwHoleCutters(): Geom3[] {
     const d = this.dims;
+    const { width } = this.stations();
     const hole = rotateX(Math.PI / 2, this.screw.renderHole());
-    return this.screwHoleXs().map((x) =>
+    return [d.screwHoleInset, width - d.screwHoleInset].map((x) =>
       translate([x, d.flangeThickness / 2, d.length / 2], hole),
     );
   }
 
   render(): Geom3 {
     const channel = extrudeLinear({ height: this.dims.length }, polygon({ points: this.profile() }));
-    const body = union(channel, ...this.cornerBraces());
-    return subtract(body, ...this.screwHoleCutters());
+    const body = union(channel, ...this.braces());
+    return weldTJunctions(subtract(body, ...this.screwHoleCutters()));
   }
 }
 
