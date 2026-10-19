@@ -10,7 +10,8 @@
  * a tongue ring on the plate seats in a groove under the shell flange, sealing
  * the floor against thin resins and centring the two halves. The plate sits on
  * a separate open riser (ring + spokes) that lifts it to `baseHeight`, leaving
- * room under its rim for binder-clip legs; both print without supports.
+ * room under its rim for binder-clip legs; pins on the riser locate the plate's
+ * flat underside. Both print without supports.
  *
  * Frame of reference: Z up from the bed (0 = flange underside), the split plane
  * is Y = 0, a single half occupies Y >= 0, and the cavity axis is the Z axis.
@@ -67,6 +68,14 @@ export interface SplitMoldParams {
   riserSpokes?: number;
   /** Spoke thickness (mm). */
   spokeThickness?: number;
+  /** Locating pins on the riser's top that drop into holes under the plate (0 = none). */
+  riserPins?: number;
+  /** Pin diameter (mm). */
+  pinDiameter?: number;
+  /** Pin height above the riser's top (mm). */
+  pinHeight?: number;
+  /** Room per side between a pin and its hole, which is also this much deeper (mm). */
+  pinClearance?: number;
   /** Width of the seal tongue standing on the base plate (mm). */
   tongueWidth?: number;
   /** Height of the seal tongue; the flange groove takes it from below (mm). */
@@ -100,6 +109,10 @@ export const DEFAULTS: ResolvedSplitMoldParams = {
   riserWall: 2.4,
   riserSpokes: 6,
   spokeThickness: 2,
+  riserPins: 3,
+  pinDiameter: 3,
+  pinHeight: 1.5,
+  pinClearance: 0.2,
   tongueWidth: 2,
   tongueHeight: 1.5,
   sealOffset: 3,

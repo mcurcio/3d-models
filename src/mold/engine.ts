@@ -45,6 +45,7 @@ export function resolveParams(params: SplitMoldParams = {}): ResolvedSplitMoldPa
     throw new Error(`seal groove depth must leave 0.8 mm of flange above it (flangeThickness ${p.flangeThickness})`);
   }
   assertRiser(p);
+  assertPins(p);
   for (const gap of p.cableGaps) assertCableGap(p, gap);
   return { ...p, fn: Math.max(16, Math.round(p.fn)) };
 }
@@ -60,6 +61,18 @@ function assertRiser(p: ResolvedSplitMoldParams): void {
   }
   if (!Number.isInteger(p.riserSpokes) || p.riserSpokes < 3) {
     throw new Error(`riserSpokes must be a whole number >= 3 (got ${p.riserSpokes})`);
+  }
+}
+
+/** Pins must be whole, and their holes must leave plate above them. */
+function assertPins(p: ResolvedSplitMoldParams): void {
+  if (!Number.isInteger(p.riserPins) || p.riserPins < 0) {
+    throw new Error(`riserPins must be a whole number >= 0 (got ${p.riserPins})`);
+  }
+  if (p.riserPins === 0) return;
+  if (!(p.pinDiameter > 0) || !(p.pinHeight > 0)) throw new Error('pinDiameter and pinHeight must be > 0');
+  if (p.pinHeight + p.pinClearance > p.baseThickness - 1) {
+    throw new Error(`pin holes must leave 1 mm of plate above them (baseThickness ${p.baseThickness})`);
   }
 }
 
@@ -224,7 +237,33 @@ function riserRing(p: ResolvedSplitMoldParams) {
   return { outer, inner: outer - p.riserWall, height: p.baseHeight - p.baseThickness };
 }
 
-/** Base plate (printed flat): a floor under the cavity with the seal tongue on top; flat underneath. */
+/**
+ * Where the locating pins stand (riser frame, XY) and how big each pin, its pad and its
+ * hole are — the one place pins are laid out, so riser pins and plate holes always line up.
+ * Pins sit between spokes on pads that grow inward from the ring, keeping the clip
+ * pocket outside the ring clear.
+ */
+function riserPinLayout(p: ResolvedSplitMoldParams) {
+  const r = riserRing(p);
+  const padRadius = p.pinDiameter;
+  const centre = r.outer - padRadius;
+  const spots = Array.from({ length: p.riserPins }, (_, i) => {
+    const a = Math.PI / p.riserSpokes + (2 * Math.PI * i) / p.riserPins;
+    return [centre * Math.cos(a), centre * Math.sin(a)] as [number, number];
+  });
+  return {
+    spots,
+    padRadius,
+    pinRadius: p.pinDiameter / 2,
+    holeRadius: p.pinDiameter / 2 + p.pinClearance,
+    holeDepth: p.pinHeight + p.pinClearance,
+  };
+}
+
+/**
+ * Base plate (printed flat): a floor under the cavity with the seal tongue on top, flat
+ * underneath apart from blind holes for the riser's locating pins.
+ */
 export function moldBase(params: SplitMoldParams = {}): Geom3 {
   const p = resolveParams(params);
   const seal = sealRing(p);
@@ -235,13 +274,23 @@ export function moldBase(params: SplitMoldParams = {}): Geom3 {
     segments: p.fn,
   });
   // Tongue overlaps the disc by 1 mm so the union fuses instead of meeting face-to-face.
-  return union(disc, ring(seal.tongueInner, seal.tongueOuter, p.baseThickness - 1, p.baseThickness + p.tongueHeight, p.fn));
+  const plate = union(disc, ring(seal.tongueInner, seal.tongueOuter, p.baseThickness - 1, p.baseThickness + p.tongueHeight, p.fn));
+  if (p.riserPins === 0) return plate;
+  const pins = riserPinLayout(p);
+  // Holes start 1 mm below the underside so they open cleanly through it.
+  const holes = pins.spots.map(([x, y]) => cylinder({
+    radius: pins.holeRadius,
+    height: pins.holeDepth + 1,
+    center: [x, y, (pins.holeDepth - 1) / 2],
+    segments: 32,
+  }));
+  return subtract(plate, ...holes);
 }
 
 /**
  * Riser (printed upright, no supports): an open ring wall with spokes to a hub, all
  * ending in one flat top the plate's flat underside rests on — carried all the way round
- * by the ring. Nothing locks the two together; the clamped mold's weight holds them.
+ * by the ring. Pins on that top drop into the plate's holes so it can't slide or turn.
  * The space outside the ring, under the plate's rim, is for clip legs.
  */
 export function moldRiser(params: SplitMoldParams = {}): Geom3 {
@@ -256,7 +305,17 @@ export function moldRiser(params: SplitMoldParams = {}): Geom3 {
       size: [spokeLength, p.spokeThickness, r.height],
       center: [spokeLength / 2, 0, r.height / 2],
     })));
-  return union(wall, hub, ...spokes);
+  if (p.riserPins === 0) return union(wall, hub, ...spokes);
+  const pins = riserPinLayout(p);
+  const pads = pins.spots.map(([x, y]) => cylinder({ radius: pins.padRadius, height: r.height, center: [x, y, r.height / 2], segments: 32 }));
+  // Pins run 1 mm down into their pads so the union fuses instead of meeting face-to-face.
+  const pinSolids = pins.spots.map(([x, y]) => cylinder({
+    radius: pins.pinRadius,
+    height: p.pinHeight + 1,
+    center: [x, y, r.height + (p.pinHeight - 1) / 2],
+    segments: 32,
+  }));
+  return union(wall, hub, ...spokes, ...pads, ...pinSolids);
 }
 
 /** Both shell halves laid out split-face to split-face, `printGap` apart, ready to print. */

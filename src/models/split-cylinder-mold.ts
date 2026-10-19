@@ -50,6 +50,7 @@ export const getParameterDefinitions = (): ParameterDefinition[] => [
   { name: 'baseThickness', type: 'number', initial: DEFAULTS.baseThickness, caption: 'Base plate thickness (mm):' },
   { name: 'baseHeight', type: 'number', initial: DEFAULTS.baseHeight, caption: 'Base height, plate + riser (mm):' },
   { name: 'riserInset', type: 'number', initial: DEFAULTS.riserInset, caption: 'Riser inset from plate edge, clip reach (mm):' },
+  { name: 'riserPins', type: 'number', initial: DEFAULTS.riserPins, caption: 'Riser locating pins (0 = none):' },
   { name: 'sealClearance', type: 'number', initial: DEFAULTS.sealClearance, caption: 'Seal groove clearance per side (mm):' },
   { name: 'labelRelief', type: 'number', initial: DEFAULTS.labelRelief, caption: 'Label relief (mm, 0 = none):' },
   { name: 'fn', type: 'number', initial: DEFAULTS.fn, caption: 'Roundness facets:' },
