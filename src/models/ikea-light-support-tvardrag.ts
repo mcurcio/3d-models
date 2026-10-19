@@ -34,8 +34,6 @@ export interface TvardragSupportDimensions {
   readonly flangeThickness: MM;
   /** Ear length, from its outer edge to the side wall's outer face. */
   readonly flangeLength: MM;
-  /** Screw-hole centre, measured in from the ear's outer edge. */
-  readonly screwHoleInset: MM;
   /** Extrusion length. */
   readonly length: MM;
   /** Leg length of each triangular inner corner brace (along the wall and along the top). */
@@ -51,7 +49,6 @@ export const tvardragSupportDimensions: TvardragSupportDimensions = {
   topThickness: mm(4),
   flangeThickness: mm(2),
   flangeLength: mm(18),
-  screwHoleInset: mm(4),
   length: mm(25),
   cornerBraceLeg: mm(6),
   braceThickness: mm(2),
@@ -146,12 +143,12 @@ export class TvardragLightSupport extends Model3d {
     });
   }
 
-  /** Vertical (Y) through-hole cutters, centred in each ear's thickness and the part's length. */
+  /** Vertical (Y) through-hole cutters, centred on each ear (length, width and thickness). */
   private screwHoleCutters(): Geom3[] {
     const d = this.dims;
     const { width } = this.stations();
     const hole = rotateX(Math.PI / 2, this.screw.renderHole());
-    return [d.screwHoleInset, width - d.screwHoleInset].map((x) =>
+    return [d.flangeLength / 2, width - d.flangeLength / 2].map((x) =>
       translate([x, d.flangeThickness / 2, d.length / 2], hole),
     );
   }
