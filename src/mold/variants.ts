@@ -24,8 +24,11 @@ export const MOLD_85X30_CABLE: SplitMoldParams = {
   ],
 };
 
-/** 85x30 with a single Ø8 cable exit on the right seam, 10 mm above the casting floor. */
+/**
+ * 85x30 with a single Ø8 cable exit on the right seam, its bottom edge 5 mm above
+ * the casting floor (centre at 5 + 8/2 = 9 mm).
+ */
 export const MOLD_85X30_CABLE8: SplitMoldParams = {
   ...MOLD_85X30,
-  cableGaps: [{ side: 'right', z: 10, diameter: 8 }],
+  cableGaps: [{ side: 'right', z: 5 + 8 / 2, diameter: 8 }],
 };
