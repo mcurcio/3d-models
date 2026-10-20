@@ -1,6 +1,6 @@
 ---
 name: jscad-modeling-traps
-description: Known @jscad/modeling v2 failure modes in this repo and their fixes — 2D booleans that break extrusion, vectorText sizing and self-crossing glyphs, faces dropped by unions, how to tell real mesh holes from hairline seams, and leak-testing a mold. Use when a model build throws "geometry is not closed", text comes out wrong, a preview shows holes, inspect:stl reports boundary/non-manifold edges, or a mold must be proven liquid-tight.
+description: Known @jscad/modeling v2 failure modes in this repo and their fixes — 2D booleans that break extrusion, vectorText sizing and self-crossing glyphs, faces dropped by unions, hairline cracks that make slicers reject STLs (and the watertight export that closes them), and leak-testing a mold. Use when a model build throws "geometry is not closed" or "mesh not closed", text comes out wrong, a preview or slicer shows holes or mesh errors, inspect:stl reports boundary/non-manifold edges, or a mold must be proven liquid-tight.
 ---
 
 # JSCAD v2 traps
@@ -22,13 +22,17 @@ description: Known @jscad/modeling v2 failure modes in this repo and their fixes
   `hull(circle(a), circle(b))`, union them in 2D, then extrude (`label()` in
   `src/mold/engine.ts`). Bisect such defects by switching features off one at a time
   and comparing upward-face area against the analytic area.
-- **The STL serializer already runs `generalize({ snap, triangulate })`**
-  (`@jscad/stl-serializer/index.js`), which inserts T-junction vertices. Adding it to
-  the build changes nothing. What remains in `inspect:stl` `boundaryEdges` after a
-  union is hairline seams (measured ≤ 0.7 µm) — not printable, slicers stitch them.
-  To tell them from real holes, measure crack width (distance from each open edge to
-  the nearest other open edge), or use `scripts/flange_check.py`-style ray parity:
-  a column with zero surface crossings is a real hole; an odd count is a mesh defect.
+- **Raw JSCAD STLs are not closed; slicers flag them.** Unions leave hairline cracks
+  (≤ 0.7 µm) where a vertex sits *near*, not exactly on, a neighbouring edge.
+  `@jscad/stl-serializer` already runs `generalize({ snap, triangulate })`, whose
+  T-junction pass only catches exact hits, so thousands of open edges survive (2,082 on
+  one mold half). `scripts/build.ts` therefore exports through `scripts/watertight.ts`:
+  weld vertices within 2 µm, split triangles whose open edge has a vertex on it, write
+  the STL itself — and fails the build if any open edge remains. Ad-hoc export scripts
+  should use `watertightMesh` + `toBinaryStl` too, not the serializer. Over-shared
+  (non-manifold) edges are real model geometry, not cracks: the build warns on them
+  (skadis-test-plate and the UniFi mount have some). To tell a crack from a real hole,
+  use `scripts/flange_check.py`-style ray parity: zero surface crossings is a hole.
 - **Leak-testing a mold:** `scripts/leak_test.py <dir> <params.json> <part.stl>…`
   voxelises parts in assembled positions, caps the pour opening, plugs declared
   cable gaps, and flood-fills from the cavity. Always run the must-fail probes too
