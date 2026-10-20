@@ -21,12 +21,13 @@
 export type MoldSide = 'left' | 'right';
 
 /**
- * A round pass-through for a cable, centred on a seam so each half carries a
- * half-round notch and the halves close around the cable.
+ * A pass-through for a cable, centred on a seam so each half carries a notch and the
+ * halves close around the cable. Cut as a teardrop: the full circle plus a 45° pointed
+ * roof (point at z + diameter/2·√2), so it prints without support.
  */
 export interface CableGap {
   side: MoldSide;
-  /** Height of the hole centre above the casting floor (the flange underside), mm. */
+  /** Height of the hole's circle centre above the casting floor (the flange underside), mm. */
   z: number;
   /** Hole diameter (mm) — cable diameter plus whatever room the sealant needs. */
   diameter: number;

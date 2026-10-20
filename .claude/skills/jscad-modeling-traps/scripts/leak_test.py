@@ -68,7 +68,10 @@ blocked = solid | ((Z >= z_top - 0.5) & (R <= r_in + 0.5))
 if plug:
     for g in p['cableGaps']:
         sign = 1 if g['side'] == 'right' else -1
-        bore = (np.hypot(Y, Z - (floor + g['z'])) <= g['diameter'] / 2 + RES) & (sign * X > 0)
+        r, dz = g['diameter'] / 2, Z - (floor + g['z'])
+        # Teardrop, as the engine cuts it: the circle plus a 45° roof up to r·√2.
+        tear = (np.hypot(Y, dz) <= r + RES) | ((dz >= 0) & (np.abs(Y) + dz <= r * np.sqrt(2) + RES * 1.5))
+        bore = tear & (sign * X > r_in - 1)  # only where the bore passes through wall and ear
         blocked |= bore
 
 seed = (np.argmin(abs(xs)), np.argmin(abs(ys)), np.argmin(abs(zs - (floor + p['height'] / 2))))

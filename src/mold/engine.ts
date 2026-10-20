@@ -84,7 +84,17 @@ function assertCableGap(p: ResolvedSplitMoldParams, gap: CableGap): void {
   if (gap.z - gap.diameter / 2 < p.flangeThickness) {
     throw new Error(`${where}: bottom edge must clear the ${p.flangeThickness} mm flange`);
   }
-  if (gap.z + gap.diameter / 2 > p.height) throw new Error(`${where}: top edge is above the ${p.height} mm mold`);
+  if (gap.z + teardropApex(gap.diameter) > p.height) {
+    throw new Error(`${where}: teardrop point (${(gap.z + teardropApex(gap.diameter)).toFixed(1)} mm) is above the ${p.height} mm mold`);
+  }
+}
+
+/**
+ * Height of a teardrop hole's point above its centre: the 45° roof lines touch the
+ * circle at ±45° and meet at r·√2 — the steepest roof a printer builds without support.
+ */
+function teardropApex(diameter: number): number {
+  return (diameter / 2) * Math.SQRT2;
 }
 
 function stripUndefined<T extends object>(o: T): Partial<T> {
@@ -200,15 +210,23 @@ function moldHalf(p: ResolvedSplitMoldParams): Geom3 {
 }
 
 /**
- * Cutter for one cable gap, in the closed-mold frame: a round bore on the
- * seam (Y = 0) running radially from inside the cavity out past the ear tip.
+ * Cutter for one cable gap, in the closed-mold frame: a teardrop bore on the seam
+ * (Y = 0) running radially from inside the cavity out past the ear tip. The halves
+ * print standing up, so a round bore's top would arch over air; the teardrop keeps
+ * the full circle for the cable and roofs it with 45° slopes the printer can build.
  */
 function cableGapCutter(p: ResolvedSplitMoldParams, gap: CableGap): Geom3 {
   const rIn = p.diameter / 2;
   const reach = rIn + p.flangeReach;
   const length = reach - rIn + 2;
   const sign = gap.side === 'right' ? 1 : -1;
-  const bore = rotateY(Math.PI / 2, cylinder({ radius: gap.diameter / 2, height: length, segments: 48 }));
+  const r = gap.diameter / 2;
+  // Drawn with its point toward -X: rotateY(π/2) turns -X into +Z (up) and Z into X.
+  const outline = hull(
+    circle({ radius: r, segments: 48 }),
+    circle({ radius: 0.001, center: [-teardropApex(gap.diameter), 0], segments: 4 }),
+  );
+  const bore = rotateY(Math.PI / 2, translate([0, 0, -length / 2], extrudeLinear({ height: length }, outline)));
   return translate([(sign * (rIn + reach)) / 2, 0, gap.z], bore);
 }
 
