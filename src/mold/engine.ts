@@ -18,11 +18,14 @@ import { DEFAULTS, type CableGap, type ResolvedSplitMoldParams, type SplitMoldPa
 const { polygon, cylinder, circle, cuboid } = modeling.primitives;
 const { hull } = modeling.hulls;
 const { union, subtract } = modeling.booleans;
-const { translate, rotateY, rotateZ } = modeling.transforms;
+const { translate, rotateX, rotateY, rotateZ, mirrorX } = modeling.transforms;
 const { colorize } = modeling.colors;
 const { extrudeLinear } = modeling.extrusions;
 const { vectorText } = modeling.text;
 const { measureBoundingBox } = modeling.measurements;
+
+/** Rise per unit of run of the ear relief's roof: 1 = 45°, the steepest overhang printed unsupported. */
+const EAR_RELIEF_SLOPE = 1;
 
 /** In JSCAD's built-in vector font, digits stand 1.5x the `height` option. */
 const VECTOR_DIGIT_SCALE = 1.5;
@@ -84,17 +87,7 @@ function assertCableGap(p: ResolvedSplitMoldParams, gap: CableGap): void {
   if (gap.z - gap.diameter / 2 < p.flangeThickness) {
     throw new Error(`${where}: bottom edge must clear the ${p.flangeThickness} mm flange`);
   }
-  if (gap.z + teardropApex(gap.diameter) > p.height) {
-    throw new Error(`${where}: teardrop point (${(gap.z + teardropApex(gap.diameter)).toFixed(1)} mm) is above the ${p.height} mm mold`);
-  }
-}
-
-/**
- * Height of a teardrop hole's point above its centre: the 45° roof lines touch the
- * circle at ±45° and meet at r·√2 — the steepest roof a printer builds without support.
- */
-function teardropApex(diameter: number): number {
-  return (diameter / 2) * Math.SQRT2;
+  if (gap.z + gap.diameter / 2 > p.height) throw new Error(`${where}: top edge is above the ${p.height} mm mold`);
 }
 
 function stripUndefined<T extends object>(o: T): Partial<T> {
@@ -210,24 +203,39 @@ function moldHalf(p: ResolvedSplitMoldParams): Geom3 {
 }
 
 /**
- * Cutter for one cable gap, in the closed-mold frame: a teardrop bore on the seam
- * (Y = 0) running radially from inside the cavity out past the ear tip. The halves
- * print standing up, so a round bore's top would arch over air; the teardrop keeps
- * the full circle for the cable and roofs it with 45° slopes the printer can build.
+ * Cutter for one cable gap, in the closed-mold frame. Two parts:
+ *  - a round bore on the seam (Y = 0) through the shell wall — where the halves close
+ *    around the cable;
+ *  - beside it, a relief through the ears from the wall to the ear tip, whose roof
+ *    starts at the bore's top at the wall and slopes up and out at EAR_RELIEF_SLOPE.
+ *    The halves print standing up, so a flat roof there would hang over air; the slope
+ *    lets each layer of ear step out only a little past the one below.
  */
 function cableGapCutter(p: ResolvedSplitMoldParams, gap: CableGap): Geom3 {
   const rIn = p.diameter / 2;
+  const rOut = rIn + p.wallThickness;
   const reach = rIn + p.flangeReach;
-  const length = reach - rIn + 2;
   const sign = gap.side === 'right' ? 1 : -1;
   const r = gap.diameter / 2;
-  // Drawn with its point toward -X: rotateY(π/2) turns -X into +Z (up) and Z into X.
-  const outline = hull(
-    circle({ radius: r, segments: 48 }),
-    circle({ radius: 0.001, center: [-teardropApex(gap.diameter), 0], segments: 4 }),
+  const boreLength = rOut - rIn + 2;
+  const bore = translate(
+    [rIn - 1 + boreLength / 2, 0, gap.z],
+    rotateY(Math.PI / 2, cylinder({ radius: r, height: boreLength, segments: 48 })),
   );
-  const bore = rotateY(Math.PI / 2, translate([0, 0, -length / 2], extrudeLinear({ height: length }, outline)));
-  return translate([(sign * (rIn + reach)) / 2, 0, gap.z], bore);
+  // Relief profile in X/Z (X outward from the wall, Z up), cut through both ears and
+  // their fillets. It runs 1 mm past the tip so the slope ends cleanly at the ear's edge.
+  const tip = reach + 1;
+  const profile = polygon({ points: [
+    [rOut, gap.z - r],
+    [tip, gap.z - r],
+    [tip, gap.z + r + (tip - rOut) * EAR_RELIEF_SLOPE],
+    [rOut, gap.z + r],
+  ] });
+  const halfWidth = p.earThickness + p.earFillet + 1;
+  // extrudeLinear grows along +Z; rotateX(π/2) turns that into -Y and the profile's Y into Z.
+  const relief = translate([0, halfWidth, 0], rotateX(Math.PI / 2, extrudeLinear({ height: 2 * halfWidth }, profile)));
+  const cutter = union(bore, relief);
+  return sign === 1 ? cutter : mirrorX(cutter);
 }
 
 /**
