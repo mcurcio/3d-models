@@ -9,7 +9,15 @@
  * always closes the door again. Doors rest on ledges at the opening's short ends.
  * Door B (the overhang) opens on its own; door A (the lip) opens once B is open, since
  * lifting A carries B and the hidden step faces close in on each other.
- * Hinge pins are 1.75 mm filament pushed through the knuckles from one end.
+ * Two hinge styles share all of this (`hinge` param):
+ * - 'pin': plate and doors print as separate parts; the hinge pins are 1.75 mm filament
+ *   pushed through the knuckles from one end.
+ * - 'print-in-place': plate and both doors print as one job, face down and closed. Each door
+ *   knuckle carries a 45 degree cone at both ends that runs in a conical socket in the next
+ *   plate knuckle. Every knuckle underside is cut to 45 degrees, and the half-lap and the
+ *   end ledges become 45 degree seats lifted one layer gap clear, so nothing overhangs more
+ *   than 45 degrees and no door touches the plate or the other door. The room-face edges
+ *   of every gap are chamfered against elephant's foot.
  *
  * Coordinates: z = 0 is the room face, +z points up into the box. Geometry is built in a
  * local frame (s across the seam, a along the hinge axes) and rotated to the gang's
@@ -24,7 +32,7 @@ import { weldTJunctions } from '../core/index.js';
 import { inches } from '../units/index.js';
 
 const { cuboid, cylinder, cylinderElliptic, polygon, roundedRectangle } = modeling.primitives;
-const { subtract, union } = modeling.booleans;
+const { intersect, subtract, union } = modeling.booleans;
 const { extrudeLinear } = modeling.extrusions;
 const { hull } = modeling.hulls;
 const { rotateX, rotateY, rotateZ, translate } = modeling.transforms;
@@ -68,7 +76,10 @@ export const TWO_GANG: GangSpec = {
   hingeAxis: 'x',
 };
 
+export type HingeStyle = 'pin' | 'print-in-place';
+
 export interface FaceplateParams {
+  hinge?: HingeStyle;
   plateThickness?: number;
   edgeChamfer?: number;
   cornerRadius?: number;
@@ -90,11 +101,18 @@ export interface FaceplateParams {
   screwHeadDiameter?: number;
   countersinkAngle?: number;
   printSpacing?: number;
+  coneBaseRadius?: number;
+  coneTipRadius?: number;
+  coneClearance?: number;
+  socketWall?: number;
+  layerGap?: number;
+  bedChamfer?: number;
 }
 
 type ResolvedParams = Required<FaceplateParams>;
 
 const DEFAULTS: ResolvedParams = {
+  hinge: 'pin',
   /** Plate and door thickness (doors are flush on both faces). */
   plateThickness: 4.5,
   /** Chamfer on the room-side outer edge. */
@@ -132,6 +150,18 @@ const DEFAULTS: ResolvedParams = {
   screwHeadDiameter: 6.9,
   countersinkAngle: 82,
   printSpacing: 8,
+  // Print-in-place hinge only (layer height assumed 0.2 mm):
+  /** Cone on each door-knuckle end: base radius on the knuckle face, flat tip radius (45 degree flank). */
+  coneBaseRadius: 1.5,
+  coneTipRadius: 0.4,
+  /** Gap between a cone and its socket, normal to the surfaces (radial gap is this times sqrt 2). */
+  coneClearance: 0.35,
+  /** Thinnest plate-knuckle wall around a socket; sets the knuckle radius. */
+  socketWall: 1,
+  /** Least air gap wherever a door sits over the plate or the other door (at least one layer). */
+  layerGap: 0.25,
+  /** 45 degree chamfer on the room-face edges of every gap, against elephant's foot. */
+  bedChamfer: 0.3,
 };
 
 export interface ParameterDefinition {
@@ -141,18 +171,27 @@ export interface ParameterDefinition {
   caption: string;
 }
 
-export const faceplateParameterDefinitions = (): ParameterDefinition[] => [
-  { name: 'stopAngle', type: 'number', initial: DEFAULTS.stopAngle, caption: 'Door stop angle (deg):' },
-  { name: 'doorGap', type: 'number', initial: DEFAULTS.doorGap, caption: 'Door gap (mm):' },
-  { name: 'hingeClearance', type: 'number', initial: DEFAULTS.hingeClearance, caption: 'Hinge clearance (mm):' },
-  { name: 'pinHoleDiameter', type: 'number', initial: DEFAULTS.pinHoleDiameter, caption: 'Pin hole diameter (mm):' },
-  { name: 'maxSwingDepth', type: 'number', initial: DEFAULTS.maxSwingDepth, caption: 'Max swing depth into box (mm):' },
+const param = (name: keyof FaceplateParams, caption: string): ParameterDefinition => ({
+  name,
+  type: 'number',
+  initial: DEFAULTS[name] as number,
+  caption,
+});
+
+export const faceplateParameterDefinitions = (hinge: HingeStyle = DEFAULTS.hinge): ParameterDefinition[] => [
+  param('stopAngle', 'Door stop angle (deg):'),
+  param('doorGap', 'Door gap (mm):'),
+  param('hingeClearance', 'Hinge clearance (mm):'),
+  ...(hinge === 'pin'
+    ? [param('pinHoleDiameter', 'Pin hole diameter (mm):')]
+    : [param('coneClearance', 'Cone clearance (mm):'), param('layerGap', 'Layer air gap (mm):'), param('bedChamfer', 'Bed-edge chamfer (mm):')]),
+  param('maxSwingDepth', 'Max swing depth into box (mm):'),
 ];
 
 function resolveParams(params: FaceplateParams = {}): ResolvedParams {
   const p: ResolvedParams = { ...DEFAULTS };
   for (const key of Object.keys(DEFAULTS) as (keyof ResolvedParams)[]) {
-    p[key] = params[key] ?? DEFAULTS[key];
+    (p as Record<keyof ResolvedParams, unknown>)[key] = params[key] ?? DEFAULTS[key];
   }
   const fail = (why: string): never => {
     throw new Error(`hinged-door faceplate: ${why}`);
@@ -162,7 +201,96 @@ function resolveParams(params: FaceplateParams = {}): ResolvedParams {
   if (!(p.ledgeDepth > 0 && p.ledgeDepth < p.plateThickness)) fail('ledgeDepth must be inside the plate');
   if (!(p.lapThickness > 0 && p.lapThickness < p.plateThickness)) fail('lapThickness must be inside the plate');
   if (p.cornerRadius <= p.edgeChamfer) fail('cornerRadius must exceed edgeChamfer');
+  if (p.hinge === 'print-in-place') {
+    if (!(p.coneTipRadius > 0 && p.coneTipRadius < p.coneBaseRadius)) fail('coneTipRadius must be in (0, coneBaseRadius)');
+    if (p.coneBaseRadius - p.coneTipRadius <= p.hingeClearance) fail('cones must reach past the knuckle gap');
+    if (Math.min(p.coneClearance, p.hingeClearance, p.doorGap) < p.layerGap) fail('every hinge and door gap must be at least layerGap');
+    if (p.ledgeDepth + p.layerGap >= p.plateThickness || p.lapThickness + p.layerGap >= p.plateThickness) fail('seats leave no door above the layer gap');
+    if (p.plateThickness - p.ledgeDepth - p.layerGap >= p.ledgeWidth - p.doorGap + 1) fail('ledgeWidth too narrow for the 45 degree door seat');
+  }
   return p;
+}
+
+// ---------------------------------------------------------------------------------------
+// Hinge style: the one place the two hinge styles differ in their numbers
+// ---------------------------------------------------------------------------------------
+
+/** Door-relative (u, v) half-plane: keeps points where normal . (pt - point) >= 0. */
+interface HalfPlane {
+  readonly point: Point2;
+  readonly normal: Point2;
+}
+
+/** Print-in-place cone joint at each door-knuckle end (distances along the axis from the door knuckle face). */
+interface ConeJoint {
+  readonly baseRadius: number;
+  readonly tipRadius: number;
+  /** Cone length, base to tip (45 degree flank). */
+  readonly length: number;
+  readonly clearance: number;
+  /** Socket radius where the socket meets the plate knuckle face. */
+  readonly mouthRadius: number;
+}
+
+interface Hinge {
+  readonly style: HingeStyle;
+  /** Knuckle radius about the hinge axis. */
+  readonly radius: number;
+  /** Knuckle sections are cut to these, so their undersides overhang no more than 45 degrees. */
+  readonly clips: { readonly door: HalfPlane; readonly frame: HalfPlane } | null;
+  /** Filament pin (hole through every knuckle) or print-in-place cones. */
+  readonly cone: ConeJoint | null;
+  /** Air gap under the door seats (lap, ledges), whose undersides turn 45 degrees; null: flat contact seats. */
+  readonly seatGap: number | null;
+  /** Room-face gap-edge chamfer (0: none). */
+  readonly bedChamfer: number;
+  /** How far each knuckle web reaches down into its door or plate, so the knuckle fuses into one body with it. */
+  readonly webRoot: number;
+}
+
+function resolveHinge(p: ResolvedParams): Hinge {
+  if (p.hinge === 'pin') {
+    return { style: 'pin', radius: p.pinHoleDiameter / 2 + p.knuckleWall, clips: null, cone: null, seatGap: null, bedChamfer: 0, webRoot: 0 };
+  }
+  const c = p.hingeClearance;
+  const length = p.coneBaseRadius - p.coneTipRadius;
+  const mouthRadius = p.coneBaseRadius - c + p.coneClearance * Math.SQRT2;
+  // The plate knuckle's 45 degree cut lies (d0 - doorGap) / sqrt 2 from the axis; size the
+  // knuckle so that cut leaves socketWall around the socket mouth.
+  const radius = Math.SQRT2 * (mouthRadius + p.socketWall) - c + p.doorGap;
+  const d0 = radius + c;
+  return {
+    style: 'print-in-place',
+    radius,
+    // Door knuckle: 45 degrees up and out from the door's back edge. Plate knuckle: 45
+    // degrees up and in from the plate's back edge at the opening.
+    clips: {
+      door: { point: [0, -d0], normal: [1, 1] },
+      frame: { point: [-p.doorGap, -d0], normal: [-1, 1] },
+    },
+    cone: { baseRadius: p.coneBaseRadius, tipRadius: p.coneTipRadius, length, clearance: p.coneClearance, mouthRadius },
+    seatGap: p.layerGap,
+    bedChamfer: p.bedChamfer,
+    webRoot: 1,
+  };
+}
+
+const side = (hp: HalfPlane, [u, v]: Point2): number => hp.normal[0] * (u - hp.point[0]) + hp.normal[1] * (v - hp.point[1]);
+
+/** Convex polygon cut to a half-plane (Sutherland-Hodgman). */
+function clipConvex(pts: Point2[], hp: HalfPlane): Point2[] {
+  const out: Point2[] = [];
+  pts.forEach((a, i) => {
+    const b = pts[(i + 1) % pts.length]!;
+    const da = side(hp, a);
+    const db = side(hp, b);
+    if (da >= 0) out.push(a);
+    if (da * db < 0) {
+      const t = da / (da - db);
+      out.push([a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]);
+    }
+  });
+  return out;
 }
 
 // ---------------------------------------------------------------------------------------
@@ -183,6 +311,7 @@ interface Door {
 /** Everything derived from the gang and params, in the local frame. */
 interface Layout {
   readonly p: ResolvedParams;
+  readonly hinge: Hinge;
   readonly gang: GangSpec;
   readonly theta: number;
   readonly knuckleRadius: number;
@@ -229,20 +358,51 @@ function swing(pt: Point2, door: Door, angle: number): Point2 {
  * plane turned back by the stop angle, so at the stop it lies flat on the plate back. It
  * sits only where points reach that plane no earlier than the stop angle.
  */
-function stopTail(d0: number, theta: number, length: number): Point2[] {
+function stopTail(d0: number, theta: number, length: number, start = 0): Point2[] {
   const foot: Point2 = [-d0 * Math.sin(theta), -d0 * Math.cos(theta)];
-  const tip: Point2 = [foot[0] - length * Math.cos(theta), foot[1] + length * Math.sin(theta)];
+  const reach = start + length;
+  const tip: Point2 = [foot[0] - reach * Math.cos(theta), foot[1] + reach * Math.sin(theta)];
   return [[0, 0], foot, tip];
+}
+
+/**
+ * Knuckle cross-sections (u, v about the axis): door knuckle (disc, web down to the door
+ * back, stop tail) and plate knuckle (disc, web down to the plate back). With support clips
+ * each piece is cut to its 45 degree half-plane; the tail's contact face then starts where
+ * it leaves the cut and keeps its full stopTailLength.
+ */
+function knuckleSections(p: ResolvedParams, hinge: Hinge, theta: number): { knuckle: Point2[][]; tail: Point2[]; frameKnuckle: Point2[][] } {
+  const r = hinge.radius;
+  const d0 = r + p.hingeClearance;
+  const g = p.doorGap;
+  const clip = (pts: Point2[], hp: HalfPlane | undefined): Point2[] => (hp ? clipConvex(pts, hp) : pts);
+  let start = 0;
+  const doorClip = hinge.clips?.door;
+  if (doorClip) {
+    const foot: Point2 = [-d0 * Math.sin(theta), -d0 * Math.cos(theta)];
+    const rise = doorClip.normal[0] * -Math.cos(theta) + doorClip.normal[1] * Math.sin(theta);
+    const below = side(doorClip, foot);
+    if (below < 0) {
+      if (rise <= 0) throw new Error('hinged-door faceplate: print-in-place stop tail needs stopAngle > 45');
+      start = -below / rise;
+    }
+  }
+  const tail = clip(stopTail(d0, theta, p.stopTailLength, start), doorClip);
+  const foot = -d0 - hinge.webRoot;
+  return {
+    knuckle: [clip(circlePoints(r), doorClip), [[0, foot], [r, foot], [r, 0], [0, 0]], tail],
+    tail,
+    frameKnuckle: [clip(circlePoints(r), hinge.clips?.frame), [[-r, foot], [-g, foot], [-g, 0], [-r, 0]]],
+  };
 }
 
 /**
  * Door cross-sections. The seam faces are arcs about door B's axis, so B swings out of
  * the half-lap without rubbing: the visible seam sits at s = 0, the hidden step at
- * s = -lapWidth, each with a radial gap of doorGap.
+ * s = -lapWidth, each with a radial gap of doorGap. With a seat gap, door B's overhang is
+ * instead a 45 degree chamfer starting seatGap above door A's step.
  */
-function buildDoors(p: ResolvedParams, axisS: number, axisZ: number, theta: number): [Door, Door] {
-  const r = p.pinHoleDiameter / 2 + p.knuckleWall;
-  const d0 = r + p.hingeClearance;
+function buildDoors(p: ResolvedParams, hinge: Hinge, axisS: number, axisZ: number, theta: number): [Door, Door] {
   const T = p.plateThickness;
   const h = p.lapThickness;
   const g = p.doorGap;
@@ -256,11 +416,15 @@ function buildDoors(p: ResolvedParams, axisS: number, axisZ: number, theta: numb
       return [axisS - Math.sqrt(rho * rho - (axisZ - z) ** 2), z];
     });
   const bodyA: Point2[] = [[-axisS, 0], ...arc(rho1 + g / 2, 0, h), ...arc(rho2 + g / 2, h, T), [-axisS, T]];
-  const bodyB: Point2[] = [[axisS, 0], [axisS, T], ...arc(rho2 - g / 2, T, h), ...arc(rho1 - g / 2, h, 0)];
+  const lapB = (): Point2[] => {
+    if (hinge.seatGap === null) return [...arc(rho2 - g / 2, T, h), ...arc(rho1 - g / 2, h, 0)];
+    const seat = arc(rho1 - g / 2, h + hinge.seatGap, 0);
+    const [sSeat, zSeat] = seat[0]!;
+    return [[sSeat - (T - zSeat), T], ...seat];
+  };
+  const bodyB: Point2[] = [[axisS, 0], [axisS, T], ...lapB()];
 
-  const tail = stopTail(d0, theta, p.stopTailLength);
-  const knuckle = [circlePoints(r), [[0, -d0], [r, -d0], [r, 0], [0, 0]] as Point2[], tail];
-  const frameKnuckle = [circlePoints(r), [[-r, -d0], [-g, -d0], [-g, 0], [-r, 0]] as Point2[]];
+  const { knuckle, tail, frameKnuckle } = knuckleSections(p, hinge, theta);
   const door = (side: 1 | -1, axis: Point2, body: Point2[]): Door => ({
     side,
     axis,
@@ -278,10 +442,11 @@ function maxZ(door: Door, angle: number): number {
 
 function deriveLayout(gang: GangSpec, p: ResolvedParams): Layout {
   const theta = (p.stopAngle * Math.PI) / 180;
-  const r = p.pinHoleDiameter / 2 + p.knuckleWall;
+  const hinge = resolveHinge(p);
+  const r = hinge.radius;
   const d0 = r + p.hingeClearance;
   const axisZ = p.plateThickness + d0;
-  const backReach = Math.max(r, ...stopTail(d0, theta, p.stopTailLength).map(([u, v]) => Math.hypot(u, v)));
+  const backReach = Math.max(r, ...knuckleSections(p, hinge, theta).tail.map(([u, v]) => Math.hypot(u, v)));
 
   const alongHinge = gang.hingeAxis === 'y';
   const acrossHalf = (alongHinge ? gang.boxInteriorWidth : gang.boxInteriorHeight) / 2;
@@ -291,12 +456,12 @@ function deriveLayout(gang: GangSpec, p: ResolvedParams): Layout {
 
   // Hinge axes as far out as the box allows, then pulled in until the open doors fit the depth.
   let axisS = acrossLimit - backReach;
-  let doors = buildDoors(p, axisS, axisZ, theta);
+  let doors = buildDoors(p, hinge, axisS, axisZ, theta);
   for (let i = 0; i < 50; i += 1) {
     const excess = Math.max(...doors.map((d) => maxZ(d, theta))) - p.plateThickness - p.maxSwingDepth;
     if (excess <= 0) break;
     axisS -= excess / Math.sin(theta) + 1e-3;
-    doors = buildDoors(p, axisS, axisZ, theta);
+    doors = buildDoors(p, hinge, axisS, axisZ, theta);
   }
 
   // Along the hinges: inside the box, and short of any screw boss the swept doors would reach.
@@ -308,6 +473,7 @@ function deriveLayout(gang: GangSpec, p: ResolvedParams): Layout {
 
   const layout: Layout = {
     p,
+    hinge,
     gang,
     theta,
     knuckleRadius: r,
@@ -318,6 +484,7 @@ function deriveLayout(gang: GangSpec, p: ResolvedParams): Layout {
     doors,
   };
   verifySwing(layout);
+  verifyConeJoint(layout);
   return layout;
 }
 
@@ -394,6 +561,25 @@ function verifySwing(layout: Layout): void {
   }
 }
 
+/**
+ * Proves the print-in-place joint fits, failing construction otherwise: the cone root sits
+ * inside the door knuckle, the socket keeps socketWall inside the plate knuckle's 45 degree
+ * cut, and a plate knuckle holds a socket from each end with a wall between them.
+ */
+function verifyConeJoint(layout: Layout): void {
+  const { hinge, p } = layout;
+  const { cone, clips } = hinge;
+  if (!cone || !clips) return;
+  const fail = (why: string): never => {
+    throw new Error(`hinged-door faceplate cone joint: ${why}`);
+  };
+  const reach = (hp: HalfPlane): number => Math.min(hinge.radius, side(hp, [0, 0]) / Math.hypot(...hp.normal));
+  if (reach(clips.door) < cone.baseRadius + CONE_ROOT) fail('cone base does not fit the door knuckle');
+  if (reach(clips.frame) < cone.mouthRadius + p.socketWall - 1e-9) fail('socket wall thinner than socketWall');
+  const socketDepth = cone.length + cone.clearance - p.hingeClearance;
+  if (knuckleSpans(layout)[0]!.length < 2 * socketDepth + p.socketWall) fail('knuckles too short for a socket at each end');
+}
+
 /** Measured layout numbers, for previews and reports. */
 export function faceplateLayoutSummary(gang: GangSpec, params: FaceplateParams = {}): Record<string, number> {
   const layout = deriveLayout(gang, resolveParams(params));
@@ -409,6 +595,7 @@ export function faceplateLayoutSummary(gang: GangSpec, params: FaceplateParams =
     doorBWidth: width(b.body),
     swingDepthAbovePlateBack: Math.max(maxZ(a, layout.theta), maxZ(b, layout.theta)) - layout.p.plateThickness,
     knuckleLength: knuckleSpans(layout)[0]!.length,
+    knuckleRadius: layout.knuckleRadius,
   };
 }
 
@@ -436,13 +623,58 @@ function knuckleSpans(layout: Layout): KnuckleSpan[] {
   return Array.from({ length: n }, (_, i) => ({ a0: -span / 2 + i * (length + c), length, onFrame: i % 2 === 0 }));
 }
 
-/** Knuckle prisms over their spans with the pin hole through them. */
+/** Knuckle prisms over their spans, with the filament pin hole through them unless the hinge has cones. */
 function knuckles(layout: Layout, pieces: Point2[][], axis: Point2, onFrame: boolean): Geom3[] {
-  const hole = translate([axis[0], 0, axis[1]], polygon({ points: circlePoints(layout.p.pinHoleDiameter / 2) }));
-  const section = subtract(shape(pieces), hole);
+  const section = layout.hinge.cone
+    ? shape(pieces)
+    : subtract(shape(pieces), translate([axis[0], 0, axis[1]], polygon({ points: circlePoints(layout.p.pinHoleDiameter / 2) })));
   return knuckleSpans(layout)
     .filter((k) => k.onFrame === onFrame)
     .map((k) => prism(section, k.a0, k.a0 + k.length));
+}
+
+/** How far a cone reaches back into its door knuckle, so the two fuse into one body. */
+const CONE_ROOT = 0.2;
+
+/** Frustum on a hinge axis (local frame) from (a0, radius r0) to (a1, radius r1). */
+function frustumOnAxis(axis: Point2, a0: number, r0: number, a1: number, r1: number): Geom3 {
+  const height = Math.abs(a1 - a0);
+  const frustum = cylinderElliptic({ height, startRadius: [r0, r0], endRadius: [r1, r1], center: [0, 0, height / 2], segments: 48 });
+  return translate([axis[0], a0, axis[1]], rotateX(a1 > a0 ? -Math.PI / 2 : Math.PI / 2, frustum));
+}
+
+/**
+ * Print-in-place joint on one hinge: a cone out of each end of every door knuckle and the
+ * matching socket in the plate knuckle it points into (socket = cone grown by the
+ * clearance normal to every face, starting at the door knuckle face so it cuts cleanly).
+ */
+function coneJoint(layout: Layout, axis: Point2): { cones: Geom3[]; sockets: Geom3[] } {
+  const cone = layout.hinge.cone;
+  if (!cone) return { cones: [], sockets: [] };
+  const grow = cone.clearance * Math.SQRT2;
+  const ends = knuckleSpans(layout)
+    .filter((k) => !k.onFrame)
+    .flatMap((k) => [{ at: k.a0, dir: -1 }, { at: k.a0 + k.length, dir: 1 }]);
+  return {
+    cones: ends.map(({ at, dir }) =>
+      frustumOnAxis(axis, at - dir * CONE_ROOT, cone.baseRadius + CONE_ROOT, at + dir * cone.length, cone.tipRadius)),
+    sockets: ends.map(({ at, dir }) =>
+      frustumOnAxis(axis, at, cone.baseRadius + grow, at + dir * (cone.length + cone.clearance), cone.tipRadius + grow - cone.clearance)),
+  };
+}
+
+/** Large enough to hold every door and plate feature above the bed chamfer. */
+const KEEP_HEIGHT = 60;
+
+/**
+ * Solid that trims a 45 degree chamfer of size e off the bed (z = 0) edges of a part whose
+ * room-face footprint is the rectangle [s0, s1] x [a0, a1]; everything above stays.
+ */
+function bedChamferKeep([s0, s1]: Point2, [a0, a1]: Point2, e: number): Geom3 {
+  // Thin slabs on one 45 degree flank: inset e + 1 at z = -1, so inset e at z = 0.
+  const slab = (grow: number, z: number): Geom3 =>
+    cuboid({ size: [s1 - s0 + 2 * grow, a1 - a0 + 2 * grow, 1e-3], center: [(s0 + s1) / 2, (a0 + a1) / 2, z] });
+  return hull(slab(-(e + 1), -1), slab(KEEP_HEIGHT - e, KEEP_HEIGHT));
 }
 
 const toWorld = (gang: GangSpec, geometry: Geom3): Geom3 =>
@@ -479,25 +711,61 @@ function plate(layout: Layout): Geom3 {
   const opening = cuboid({ size: [open, 2 * layout.halfLength, T + 2], center: [0, 0, T / 2] });
   const recessHeight = T - p.ledgeDepth + 1;
   const recess = cuboid({ size: [open, 2 * layout.halfRecess, recessHeight], center: [0, 0, p.ledgeDepth + recessHeight / 2] });
-  const frameKnuckles = layout.doors.flatMap((door) => knuckles(layout, door.frameKnuckle, door.axis, true));
+  // Bed chamfer round the opening's room-face rim: the opening grown by e at z = 0, 45 degrees in to it at z = e.
+  const e = layout.hinge.bedChamfer;
+  const rim = e > 0
+    ? [hull(
+        cuboid({ size: [open + 2 * (e + 1), 2 * (layout.halfLength + e + 1), 1e-3], center: [0, 0, -1] }),
+        cuboid({ size: [open, 2 * layout.halfLength, 1e-3], center: [0, 0, e] }),
+      )]
+    : [];
+  const frameKnuckles = layout.doors.flatMap((door) => {
+    const sockets = coneJoint(layout, door.axis).sockets;
+    const solids = knuckles(layout, door.frameKnuckle, door.axis, true);
+    return sockets.length > 0 ? [subtract(union(solids), ...sockets)] : solids;
+  });
 
-  const cut = subtract(slab, toWorld(gang, union(opening, recess)), ...gang.screwPositions.map((pt) => countersink(p, pt)));
+  const cut = subtract(slab, toWorld(gang, union(opening, recess, ...rim)), ...gang.screwPositions.map((pt) => countersink(p, pt)));
   return weldTJunctions(union(cut, toWorld(gang, union(frameKnuckles))));
+}
+
+/**
+ * Cut that lifts a door end off its ledge (local frame, end `sign`). Flat contact seat:
+ * the face layer notched off over the ledge. With a seat gap: the door underside sits
+ * seatGap above the ledge out to the ledge's inner edge, then rises at 45 degrees.
+ */
+function ledgeNotch(layout: Layout, sign: 1 | -1, halfDoor: number): Geom3 {
+  const { p } = layout;
+  const width = 4 * layout.acrossLimit;
+  const gap = layout.hinge.seatGap;
+  if (gap === null) {
+    const notchLength = halfDoor - (layout.halfLength - p.doorGap) + 1;
+    return cuboid({
+      size: [width, notchLength, p.ledgeDepth + 1],
+      center: [0, sign * (halfDoor + 1 - notchLength / 2), (p.ledgeDepth - 1) / 2],
+    });
+  }
+  const top = p.plateThickness + 1;
+  const seat = p.ledgeDepth + gap;
+  const hl = layout.halfLength;
+  const az: Point2[] = [[hl - p.doorGap, -1], [halfDoor + 1, -1], [halfDoor + 1, top], [hl + (top - seat), top], [hl, seat], [hl - p.doorGap, seat]];
+  const section = polygon({ points: ccw(az.map(([a, z]): Point2 => [sign * a, z])) });
+  // Extruded along s: (a, z, e) -> (e, a, z).
+  return translate([-width / 2, 0, 0], rotateZ(Math.PI / 2, rotateX(Math.PI / 2, extrudeLinear({ height: width }, section))));
 }
 
 /** One door, local frame, closed, with its face layer notched off over the end ledges. */
 function doorLocal(layout: Layout, door: Door): Geom3 {
   const { p } = layout;
   const halfDoor = layout.halfRecess - p.doorGap;
-  const notchLength = halfDoor - (layout.halfLength - p.doorGap) + 1;
-  const notches = [-1, 1].map((sign) =>
-    cuboid({
-      size: [4 * layout.acrossLimit, notchLength, p.ledgeDepth + 1],
-      center: [0, sign * (halfDoor + 1 - notchLength / 2), (p.ledgeDepth - 1) / 2],
-    }),
-  );
+  const notches = ([-1, 1] as const).map((sign) => ledgeNotch(layout, sign, halfDoor));
   const body = subtract(prism(shape([door.body]), -halfDoor, halfDoor), ...notches);
-  return union(body, ...knuckles(layout, door.knuckle, door.axis, false));
+  const solid = union(body, ...knuckles(layout, door.knuckle, door.axis, false), ...coneJoint(layout, door.axis).cones);
+  const e = layout.hinge.bedChamfer;
+  if (e <= 0) return solid;
+  const onBed = door.body.filter(([, z]) => Math.abs(z) < 1e-9).map(([s]) => s);
+  const faceEnd = layout.halfLength - p.doorGap;
+  return intersect(solid, bedChamferKeep([Math.min(...onBed), Math.max(...onBed)], [-faceEnd, faceEnd], e));
 }
 
 /** Door swung open by `angle` (radians) about its own hinge axis, local frame. */
@@ -511,9 +779,13 @@ function parts(gang: GangSpec, params: FaceplateParams): { layout: Layout; plate
   return { layout, plate: plate(layout), doors: layout.doors.map((door) => doorLocal(layout, door)) };
 }
 
-/** Print layout: plate, door A and door B side by side, all face down on z = 0. */
+/**
+ * Print layout, all face down on z = 0. Pin hinge: plate, door A and door B side by side.
+ * Print-in-place: the plate with both doors closed in it, one print of three separate bodies.
+ */
 export function faceplatePrintLayout(gang: GangSpec, params: FaceplateParams = {}): Geom3[] {
   const { layout, plate: plateGeom, doors } = parts(gang, params);
+  if (layout.hinge.style === 'print-in-place') return [plateGeom, ...doors.map((door) => weldTJunctions(toWorld(gang, door)))];
   let nextX = measureBoundingBox(plateGeom)[1][0] + layout.p.printSpacing;
   const placed = doors.map((door) => {
     const [[minX, minY], [maxX, maxY]] = measureBoundingBox(door);
@@ -529,4 +801,13 @@ export function faceplateAssembly(gang: GangSpec, params: FaceplateParams = {}, 
   const { layout, plate: plateGeom, doors } = parts(gang, params);
   const angle = (openAngle * Math.PI) / 180;
   return [plateGeom, ...doors.map((geom, i) => toWorld(gang, swungOpen(layout.doors[i]!, geom, angle)))];
+}
+
+/** A model file's exports for one gang and hinge style; `fixed` params win over viewer params. */
+export function faceplateModel(gang: GangSpec, fixed: FaceplateParams = {}) {
+  return {
+    getParameterDefinitions: (): ParameterDefinition[] => faceplateParameterDefinitions(fixed.hinge),
+    assembled: (params: FaceplateParams = {}, openAngle = 0): Geom3[] => faceplateAssembly(gang, { ...params, ...fixed }, openAngle),
+    main: (params: FaceplateParams = {}): Geom3[] => faceplatePrintLayout(gang, { ...params, ...fixed }),
+  };
 }

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 import { deflateSync } from 'node:zlib';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join } from 'node:path';
+import { readBinaryStl } from './stl-io.mjs';
 
 const file = process.argv[2];
 const outputDir = process.argv[3] ?? 'previews';
@@ -17,30 +18,6 @@ const margin = 72;
 const background = [248, 250, 252, 255];
 const stroke = [39, 50, 64, 72];
 const baseColor = [88, 139, 176];
-
-function readBinaryStl(path) {
-  const buffer = readFileSync(path);
-  const triangleCount = buffer.readUInt32LE(80);
-  const triangles = [];
-
-  for (let index = 0; index < triangleCount; index += 1) {
-    const offset = 84 + (index * 50);
-    const vertices = [];
-
-    for (let vertexIndex = 0; vertexIndex < 3; vertexIndex += 1) {
-      const base = offset + 12 + (vertexIndex * 12);
-      vertices.push([
-        buffer.readFloatLE(base),
-        buffer.readFloatLE(base + 4),
-        buffer.readFloatLE(base + 8),
-      ]);
-    }
-
-    triangles.push(vertices);
-  }
-
-  return triangles;
-}
 
 function rotateX(angle, [x, y, z]) {
   const s = Math.sin(angle);
