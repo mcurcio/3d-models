@@ -4,8 +4,9 @@
  * Closed, it reads as a flat blank plate: each door's room face is flush with the plate
  * face and the doors meet at a half-lap seam (door A's lip runs under door B's overhang), so
  * from below there are only straight gap lines of doorGap: the seam, the door ends and the
- * two hinge lines. Pushed up, each door swings into the box to stand upright (stopAngle,
- * 90 degrees by default), leaving the opening clear between the two upright doors.
+ * two hinge lines. Pushed up, each door swings into the box to its stop (stopAngle, 75
+ * degrees by default: short of upright, so gravity has a long arm to close it), leaving the
+ * opening clear between the two open doors.
  *
  * The hinge sits inside the plate: its axis runs along the opening edge at hingeAxisHeight
  * above the room face, solved so the open door's centre of mass still lies minClosingArm
@@ -178,12 +179,12 @@ const DEFAULTS: Required<Omit<FaceplateParams, 'hingeAxisHeight'>> = {
   knuckleCount: 5,
   /** Length along the hinge of the stop span at each end. */
   stopLength: 4,
-  /** Degrees; the door's back face lands on the plate's stop face here. */
-  stopAngle: 90,
+  /** Degrees; the door's back face lands on the plate's stop face here. Short of 90 so gravity has a long closing arm. */
+  stopAngle: 75,
   /** Least horizontal offset (mm) of an open door's centre of mass from its axis, closing side: beats hinge friction. */
   minClosingArm: 1,
   /** Least height of the stop face the door's back face lands on. */
-  minStopFace: 0.8,
+  minStopFace: 0.7,
   /** Kept clear inside the box interior walls. */
   boxMargin: 2,
   /** Keep-out radius around each screw for the box's screw bosses. */
@@ -729,8 +730,8 @@ function closingArm(door: Door, com: Point2, angle: number): number {
 
 /**
  * The layout, with the hinge axis as low as the gravity return and a straight room-face
- * hinge line allow (the lower the axis, the less an upright door stands into the opening).
- * The closing arm grows one for one with the axis height at a 90 degree stop.
+ * hinge line allow (the lower the axis, the less an open door stands into the opening).
+ * The closing arm grows with the axis height (one for one at a 90 degree stop).
  */
 function deriveLayout(gang: GangSpec, p: ResolvedParams): Layout {
   const theta = (p.stopAngle * Math.PI) / 180;
