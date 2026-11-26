@@ -8,7 +8,8 @@
  * stop tail on each door knuckle lands flat on the plate back at `stopAngle`, so gravity
  * always closes the door again. Doors rest on ledges at the opening's short ends.
  * Door B (the overhang) opens on its own; door A (the lip) opens once B is open, since
- * lifting A carries B and the hidden step faces close in on each other.
+ * lifting A carries B and the hidden step faces close in on each other. With B at its
+ * stop, A swings to its own stop past B (`verifySwing` proves it).
  * Two hinge styles share all of this (`hinge` param):
  * - 'pin': plate and doors print as separate parts; the hinge pins are 1.75 mm filament
  *   pushed through the knuckles from one end.
@@ -37,6 +38,8 @@ const { extrudeLinear } = modeling.extrusions;
 const { hull } = modeling.hulls;
 const { rotateX, rotateY, rotateZ, translate } = modeling.transforms;
 const { measureBoundingBox } = modeling.measurements;
+/** JSCAD's typings declare `modifiers.snap` as a module; at runtime it is the function. */
+const snap = modeling.modifiers.snap as unknown as (geometry: Geom3) => Geom3;
 
 type Point2 = [number, number];
 
@@ -315,8 +318,8 @@ interface Layout {
   readonly gang: GangSpec;
   readonly theta: number;
   readonly knuckleRadius: number;
-  /** Room-side opening half-width across the seam (s). */
-  readonly halfOpening: number;
+  /** Room-side opening edges across the seam (s), door A's side then door B's; the seam is at s = 0. */
+  readonly opening: Point2;
   /** Room-side opening half-length along the hinges (a). */
   readonly halfLength: number;
   /** Half-length of the back recess the door flanges sit in (ledges at the ends). */
@@ -397,16 +400,17 @@ function knuckleSections(p: ResolvedParams, hinge: Hinge, theta: number): { knuc
 }
 
 /**
- * Door cross-sections. The seam faces are arcs about door B's axis, so B swings out of
- * the half-lap without rubbing: the visible seam sits at s = 0, the hidden step at
- * s = -lapWidth, each with a radial gap of doorGap. With a seat gap, door B's overhang is
- * instead a 45 degree chamfer starting seatGap above door A's step.
+ * Door cross-sections, hinge axes at s = -axisA and s = +axisB. The seam faces are arcs
+ * about door B's axis, so B swings out of the half-lap without rubbing: the visible seam
+ * sits at s = 0, the hidden step at s = -lapWidth, each with a radial gap of doorGap.
+ * With a seat gap, door B's overhang is instead a 45 degree chamfer starting seatGap
+ * above door A's step.
  */
-function buildDoors(p: ResolvedParams, hinge: Hinge, axisS: number, axisZ: number, theta: number): [Door, Door] {
+function buildDoors(p: ResolvedParams, hinge: Hinge, [sA, axisS]: Point2, axisZ: number, theta: number): [Door, Door] {
   const T = p.plateThickness;
   const h = p.lapThickness;
   const g = p.doorGap;
-  const axisA: Point2 = [-axisS, axisZ];
+  const axisA: Point2 = [-sA, axisZ];
   const axisB: Point2 = [axisS, axisZ];
   const rho1 = Math.hypot(axisS, axisZ);
   const rho2 = Math.hypot(axisS + p.lapWidth, axisZ - h);
@@ -415,7 +419,7 @@ function buildDoors(p: ResolvedParams, hinge: Hinge, axisS: number, axisZ: numbe
       const z = z0 + ((z1 - z0) * i) / steps;
       return [axisS - Math.sqrt(rho * rho - (axisZ - z) ** 2), z];
     });
-  const bodyA: Point2[] = [[-axisS, 0], ...arc(rho1 + g / 2, 0, h), ...arc(rho2 + g / 2, h, T), [-axisS, T]];
+  const bodyA: Point2[] = [[-sA, 0], ...arc(rho1 + g / 2, 0, h), ...arc(rho2 + g / 2, h, T), [-sA, T]];
   const lapB = (): Point2[] => {
     if (hinge.seatGap === null) return [...arc(rho2 - g / 2, T, h), ...arc(rho1 - g / 2, h, 0)];
     const seat = arc(rho1 - g / 2, h + hinge.seatGap, 0);
@@ -454,20 +458,30 @@ function deriveLayout(gang: GangSpec, p: ResolvedParams): Layout {
   const screws = gang.screwPositions.map(([x, y]): Point2 => (alongHinge ? [x, y] : [-y, x]));
   const acrossLimit = acrossHalf - p.boxMargin;
 
-  // Hinge axes as far out as the box allows, then pulled in until the open doors fit the depth.
-  let axisS = acrossLimit - backReach;
-  let doors = buildDoors(p, hinge, axisS, axisZ, theta);
+  // Hinge axes (distance from the seam at s = 0, door A then B) as far out as the box
+  // allows, then each pulled in just until its own open door fits the depth.
+  let axes: Point2 = [acrossLimit - backReach, acrossLimit - backReach];
+  let doors = buildDoors(p, hinge, axes, axisZ, theta);
   for (let i = 0; i < 50; i += 1) {
-    const excess = Math.max(...doors.map((d) => maxZ(d, theta))) - p.plateThickness - p.maxSwingDepth;
-    if (excess <= 0) break;
-    axisS -= excess / Math.sin(theta) + 1e-3;
-    doors = buildDoors(p, hinge, axisS, axisZ, theta);
+    const excess = doors.map((d) => maxZ(d, theta) - p.plateThickness - p.maxSwingDepth);
+    if (excess.every((e) => e <= 0)) break;
+    axes = axes.map((s, k) => (excess[k]! > 0 ? s - excess[k]! / Math.sin(theta) - 1e-3 : s)) as Point2;
+    doors = buildDoors(p, hinge, axes, axisZ, theta);
+  }
+  // A screw boss beside the opening (clear of the nearer-in door's sweep) also caps how far
+  // out the other door goes, rather than shortening the opening along the hinges.
+  const bossInner = (s: number): number => Math.abs(s) - p.screwBossClearance - p.boxMargin;
+  const beside = screws.map(([s]) => bossInner(s)).filter((limit) => limit >= Math.min(...axes) + backReach);
+  const cap = Math.min(acrossLimit, ...beside) - backReach;
+  if (axes.some((s) => s > cap)) {
+    axes = axes.map((s) => Math.min(s, cap)) as Point2;
+    doors = buildDoors(p, hinge, axes, axisZ, theta);
   }
 
   // Along the hinges: inside the box, and short of any screw boss the swept doors would reach.
-  const sweptAcross = axisS + backReach;
+  const sweptAcross = Math.max(...axes) + backReach;
   const bossLimits = screws
-    .filter(([s]) => Math.abs(s) - p.screwBossClearance < sweptAcross + p.boxMargin)
+    .filter(([s]) => bossInner(s) < sweptAcross - 1e-9)
     .map(([, a]) => Math.abs(a) - p.screwBossClearance - p.boxMargin);
   const halfRecess = Math.min(alongHalf - p.boxMargin, ...bossLimits);
 
@@ -477,7 +491,7 @@ function deriveLayout(gang: GangSpec, p: ResolvedParams): Layout {
     gang,
     theta,
     knuckleRadius: r,
-    halfOpening: axisS + p.doorGap,
+    opening: [-axes[0] - p.doorGap, axes[1] + p.doorGap],
     halfLength: halfRecess - p.ledgeWidth,
     halfRecess,
     acrossLimit,
@@ -502,38 +516,123 @@ function segmentDistance([px, py]: Point2, [ax, ay]: Point2, [bx, by]: Point2): 
   return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
 }
 
-/** Strictly inside the polygon by more than `eps` (touching contact does not count). */
-function insideBy(pt: Point2, poly: Point2[], eps = 1e-4): boolean {
+/** Even-odd point-in-polygon test. */
+function contains(poly: Point2[], pt: Point2): boolean {
   let inside = false;
-  let nearest = Infinity;
   poly.forEach((a, i) => {
     const b = poly[(i + 1) % poly.length]!;
     if (a[1] > pt[1] !== b[1] > pt[1] && pt[0] < ((b[0] - a[0]) * (pt[1] - a[1])) / (b[1] - a[1]) + a[0]) {
       inside = !inside;
     }
-    nearest = Math.min(nearest, segmentDistance(pt, a, b));
   });
-  return inside && nearest > eps;
+  return inside;
 }
+
+/** Strictly inside the polygon by more than `eps` (touching contact does not count). */
+const insideBy = (pt: Point2, poly: Point2[], eps = 1e-4): boolean =>
+  contains(poly, pt) && poly.every((a, i) => segmentDistance(pt, a, poly[(i + 1) % poly.length]!) > eps);
 
 /** True if two polygons overlap by more than a touch (checked by dense boundary samples). */
 const overlaps = (a: Point2[], b: Point2[]): boolean =>
   densify(a).some((pt) => insideBy(pt, b)) || densify(b).some((pt) => insideBy(pt, a));
 
+const cross = (o: Point2, a: Point2, b: Point2): number => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+
+/** Exact distance between segments ab and cd (0 where they cross). */
+function segmentsDistance(a: Point2, b: Point2, c: Point2, d: Point2): number {
+  const [d1, d2, d3, d4] = [cross(a, b, c), cross(a, b, d), cross(c, d, a), cross(c, d, b)];
+  if (d1 * d2 < 0 && d3 * d4 < 0) return 0;
+  return Math.min(segmentDistance(a, c, d), segmentDistance(b, c, d), segmentDistance(c, a, b), segmentDistance(d, a, b));
+}
+
+/** Exact distance between two polygons (0 where they overlap or one holds the other). */
+function polygonDistance(a: Point2[], b: Point2[]): number {
+  if (contains(b, a[0]!) || contains(a, b[0]!)) return 0;
+  let nearest = Infinity;
+  a.forEach((a0, i) => {
+    const a1 = a[(i + 1) % a.length]!;
+    b.forEach((b0, j) => {
+      nearest = Math.min(nearest, segmentsDistance(a0, a1, b0, b[(j + 1) % b.length]!));
+    });
+  });
+  return nearest;
+}
+
+/** True if two polygons come within `gap` of each other (bounding boxes first, then exactly). */
+function within(a: Point2[], b: Point2[], gap: number): boolean {
+  const box = (pts: Point2[]): [number, number, number, number] => [
+    Math.min(...pts.map(([x]) => x)), Math.min(...pts.map(([, y]) => y)), Math.max(...pts.map(([x]) => x)), Math.max(...pts.map(([, y]) => y)),
+  ];
+  const [ax0, ay0, ax1, ay1] = box(a);
+  const [bx0, by0, bx1, by1] = box(b);
+  if (Math.hypot(Math.max(0, bx0 - ax1, ax0 - bx1), Math.max(0, by0 - ay1, ay0 - by1)) > gap) return false;
+  return polygonDistance(a, b) <= gap;
+}
+
+/** Every cross-section piece of a door: body and knuckle (disc, web, stop tail). */
+const doorPieces = (door: Door): Point2[][] => [door.body, ...door.knuckle];
+
+const movedPieces = (door: Door, angle: number): Point2[][] => doorPieces(door).map((pts) => pts.map((pt) => swing(pt, door, angle)));
+
+/** Clearance the door-vs-door sweep demands at every sampled angle; also bounds how far any point moves between samples. */
+const SWEEP_TOLERANCE = 0.05;
+
+/**
+ * First angle (radians) at which `door`, swinging from closed to `theta`, meets any of
+ * `obstacles`; null if it never does. Exact polygon distances at angle steps fine enough
+ * that no point of the door moves more than SWEEP_TOLERANCE between a sample and the
+ * nearest sample, so clearance above SWEEP_TOLERANCE at every sample proves no contact
+ * anywhere in the sweep (a near miss inside SWEEP_TOLERANCE counts as a hit).
+ */
+function firstContact(door: Door, theta: number, obstacles: Point2[][]): number | null {
+  const reach = Math.max(...doorPieces(door).flat().map(([s, z]) => Math.hypot(s - door.axis[0], z - door.axis[1])));
+  const steps = Math.ceil((theta * reach) / (2 * SWEEP_TOLERANCE));
+  for (let k = 0; k <= steps; k += 1) {
+    const angle = (theta * k) / steps;
+    const pieces = movedPieces(door, angle);
+    if (pieces.some((piece) => obstacles.some((obstacle) => within(piece, obstacle, SWEEP_TOLERANCE)))) return angle;
+  }
+  return null;
+}
+
+/** First angle at which door A, opening, meets door B held open at `angleB`; null if A sweeps to the stop. */
+const aHitsOpenB = (layout: Layout, angleB: number): number | null =>
+  firstContact(layout.doors[0], layout.theta, movedPieces(layout.doors[1], angleB));
+
+/**
+ * Least angle (degrees, to 0.1) door B must be open by for door A to sweep to its stop,
+ * with B held at that angle or anywhere further open up to its stop.
+ */
+function minBAngleForA(layout: Layout): number {
+  const stop = layout.p.stopAngle;
+  const clears = (deg: number): boolean => aHitsOpenB(layout, (deg * Math.PI) / 180) === null;
+  let lo = stop;
+  while (lo > 0 && clears(Math.max(0, lo - 1))) lo = Math.max(0, lo - 1);
+  if (lo === 0) return 0;
+  let hi = lo;
+  lo = Math.max(0, lo - 1);
+  while (hi - lo > 0.1) {
+    const mid = (lo + hi) / 2;
+    if (clears(mid)) hi = mid;
+    else lo = mid;
+  }
+  return Math.ceil(hi * 10 - 1e-9) / 10;
+}
+
 /**
  * Proves the swing, failing construction otherwise. From closed to the stop angle, each
  * door must not enter the plate or the frame knuckles, door B must not enter the closed
- * door A (A opening under a closed B is not checked: see the module note), and each must
- * stay inside the box footprint and the depth limit; at the stop angle the tail must
- * land flat on the plate back.
+ * door A, door A (body and knuckle) must clear door B (body and knuckle) held at its stop,
+ * and each must stay inside the box footprint and the depth limit; at the stop angle the
+ * tail must land flat on the plate back. A opening under a closed B is not checked: B
+ * opens first (see the module note).
  */
 function verifySwing(layout: Layout): void {
-  const { p, theta, halfOpening, acrossLimit, doors } = layout;
+  const { p, theta, opening, acrossLimit, doors } = layout;
   const frameKnuckles = doors.flatMap((d) => d.frameKnuckle);
   const T = p.plateThickness;
-  const plateBand = (sign: number): Point2[] =>
-    ccw([[sign * halfOpening, 0], [sign * (acrossLimit + 10), 0], [sign * (acrossLimit + 10), T], [sign * halfOpening, T]]);
-  const plate = [plateBand(-1), plateBand(1)];
+  const plateBand = (edge: number, outer: number): Point2[] => ccw([[edge, 0], [outer, 0], [outer, T], [edge, T]]);
+  const plate = [plateBand(opening[0], -acrossLimit - 10), plateBand(opening[1], acrossLimit + 10)];
   const fail = (why: string): never => {
     throw new Error(`hinged-door faceplate swing check: ${why}`);
   };
@@ -559,6 +658,8 @@ function verifySwing(layout: Layout): void {
     if (Math.abs(lowest(theta) - T) > 1e-6) fail(`${name} stop tail does not land on the plate back`);
     if (lowest(theta + (2 * Math.PI) / 180) > T - 0.05) fail(`${name} stop tail does not block past the stop`);
   }
+  const hit = aHitsOpenB(layout, theta);
+  if (hit !== null) fail(`door A hits door B (B at ${p.stopAngle} deg) at ${((hit * 180) / Math.PI).toFixed(1)} deg`);
 }
 
 /**
@@ -586,14 +687,16 @@ export function faceplateLayoutSummary(gang: GangSpec, params: FaceplateParams =
   const [a, b] = layout.doors;
   const width = (pts: Point2[]): number => Math.max(...pts.map(([s]) => s)) - Math.min(...pts.map(([s]) => s));
   return {
-    openingAcross: 2 * layout.halfOpening,
+    openingAcross: layout.opening[1] - layout.opening[0],
     openingAlong: 2 * layout.halfLength,
     recessAlong: 2 * layout.halfRecess,
-    hingeAxisFromCentre: a.axis[0],
+    hingeAxisAFromCentre: a.axis[0],
+    hingeAxisBFromCentre: b.axis[0],
     hingeAxisHeight: a.axis[1],
     doorAWidth: width(a.body),
     doorBWidth: width(b.body),
     swingDepthAbovePlateBack: Math.max(maxZ(a, layout.theta), maxZ(b, layout.theta)) - layout.p.plateThickness,
+    minBAngleForA: minBAngleForA(layout),
     knuckleLength: knuckleSpans(layout)[0]!.length,
     knuckleRadius: layout.knuckleRadius,
   };
@@ -707,16 +810,18 @@ function plate(layout: Layout): Geom3 {
     roundedRectangle({ size: [gang.plateWidth - 2 * inset, gang.plateHeight - 2 * inset], roundRadius: p.cornerRadius - inset, segments: 48 });
   const slab = hull(extrudeLinear({ height: T }, outline(c)), translate([0, 0, c], extrudeLinear({ height: T - c }, outline(0))));
 
-  const open = 2 * layout.halfOpening;
-  const opening = cuboid({ size: [open, 2 * layout.halfLength, T + 2], center: [0, 0, T / 2] });
+  const [s0, s1] = layout.opening;
+  const open = s1 - s0;
+  const mid = (s0 + s1) / 2;
+  const opening = cuboid({ size: [open, 2 * layout.halfLength, T + 2], center: [mid, 0, T / 2] });
   const recessHeight = T - p.ledgeDepth + 1;
-  const recess = cuboid({ size: [open, 2 * layout.halfRecess, recessHeight], center: [0, 0, p.ledgeDepth + recessHeight / 2] });
+  const recess = cuboid({ size: [open, 2 * layout.halfRecess, recessHeight], center: [mid, 0, p.ledgeDepth + recessHeight / 2] });
   // Bed chamfer round the opening's room-face rim: the opening grown by e at z = 0, 45 degrees in to it at z = e.
   const e = layout.hinge.bedChamfer;
   const rim = e > 0
     ? [hull(
-        cuboid({ size: [open + 2 * (e + 1), 2 * (layout.halfLength + e + 1), 1e-3], center: [0, 0, -1] }),
-        cuboid({ size: [open, 2 * layout.halfLength, 1e-3], center: [0, 0, e] }),
+        cuboid({ size: [open + 2 * (e + 1), 2 * (layout.halfLength + e + 1), 1e-3], center: [mid, 0, -1] }),
+        cuboid({ size: [open, 2 * layout.halfLength, 1e-3], center: [mid, 0, e] }),
       )]
     : [];
   const frameKnuckles = layout.doors.flatMap((door) => {
@@ -725,7 +830,8 @@ function plate(layout: Layout): Geom3 {
     return sockets.length > 0 ? [subtract(union(solids), ...sockets)] : solids;
   });
 
-  const cut = subtract(slab, toWorld(gang, union(opening, recess, ...rim)), ...gang.screwPositions.map((pt) => countersink(p, pt)));
+  // Snapped: the float drift the cut leaves can make the union below drop a frame knuckle face.
+  const cut = snap(subtract(slab, toWorld(gang, union(opening, recess, ...rim)), ...gang.screwPositions.map((pt) => countersink(p, pt))));
   return weldTJunctions(union(cut, toWorld(gang, union(frameKnuckles))));
 }
 

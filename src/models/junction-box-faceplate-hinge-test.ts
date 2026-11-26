@@ -1,8 +1,10 @@
 /**
  * Model entry: tolerance test for the print-in-place faceplate hinge. Three small strips,
- * each the real faceplate geometry (src/faceplate/hinged-door-faceplate.ts) on a box too
- * small for screws: two short doors meeting at the half-lap, resting on the end ledges,
- * each door on a 3-knuckle hinge (one cone and socket at each end of its door knuckle).
+ * each the real faceplate geometry (src/faceplate/hinged-door-faceplate.ts) on a box as
+ * wide as the 1-gang's across the seam, so the doors, hinge axes and swing (B first, then
+ * A past it) are the 1-gang's at the same clearance, but short along the hinges and with
+ * no screws: two short doors meeting at the half-lap, resting on the end ledges, each
+ * door on a 3-knuckle hinge (one cone and socket at each end of its door knuckle).
  * The strips differ only in cone clearance, embossed on each plate's back in hundredths
  * of a mm (35 = 0.35 mm; a decimal point leaves a degenerate mesh). Print it as is, face
  * down; the strip whose doors swing free with the least play sets `coneClearance` for the
@@ -13,6 +15,7 @@ import modeling from '@jscad/modeling';
 import type { Geom3 } from '@jscad/modeling/src/geometries/geom3';
 import { weldTJunctions } from '../core/index.js';
 import {
+  ONE_GANG,
   faceplateLayoutSummary,
   faceplatePrintLayout,
   type FaceplateParams,
@@ -27,14 +30,17 @@ const { measureBoundingBox } = modeling.measurements;
 const { translate } = modeling.transforms;
 const { vectorText } = modeling.text;
 
-/** A strip just big enough for two ~11 mm doors and a label past one end of the opening. */
+/**
+ * The 1-gang's across-seam box width (so the 1-gang's doors and hinge axes), 4 mm of plate
+ * either side of it, and a short box along the hinges with room for a label past one end.
+ */
 const TEST_STRIP: GangSpec = {
-  plateWidth: 48,
+  plateWidth: ONE_GANG.boxInteriorWidth + 8,
   plateHeight: 44,
-  boxInteriorWidth: 40,
+  boxInteriorWidth: ONE_GANG.boxInteriorWidth,
   boxInteriorHeight: 30,
   screwPositions: [],
-  hingeAxis: 'y',
+  hingeAxis: ONE_GANG.hingeAxis,
 };
 
 const CLEARANCES = [0.25, 0.35, 0.45];
