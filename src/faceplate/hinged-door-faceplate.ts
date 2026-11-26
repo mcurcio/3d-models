@@ -4,7 +4,7 @@
  * Closed, it reads as a flat blank plate: each door's room face is flush with the plate
  * face and the doors meet at a half-lap seam (door A's lip runs under door B's overhang), so
  * from below there are only straight gap lines of doorGap: the seam, the door ends and the
- * two hinge lines. Pushed up, each door swings into the box to its stop (stopAngle, 75
+ * two hinge lines. Pushed up, each door swings into the box to its stop (stopAngle, 80
  * degrees by default: short of upright, so gravity has a long arm to close it), leaving the
  * opening clear between the two open doors.
  *
@@ -144,14 +144,22 @@ export function hingeGaps(play: number, margin = BEARING_MARGIN): Required<Pick<
 export const DEFAULT_HINGE_PLAY = 0.3;
 
 /**
+ * Plate and door thickness (doors are flush on both faces). Owner, 2026-11-26: "Make the
+ * plate 5.1 mm thick and test hinge play 30 / 40 / 50". At an 80 degree stop every play
+ * from 0.30 to 0.50 builds between 5.0 and 5.1 mm: the 0.50 play's taller axis leaves
+ * under minStopFace below 5.0 (0.888 mm at 5.1), and above 5.1 the 0.30 play's door
+ * bridges more than MAX_FLAT over the plate knuckle cut (0.48 mm at 5.1).
+ */
+export const DEFAULT_PLATE_THICKNESS = 5.1;
+
+/**
  * Defaults for a Bambu Lab P2S at 0.12 mm layers (owner, 2026-11-25: "We can go tighter on
  * gaps. I have a Bambi p2s and can print ~12mm layers"). The seam gaps are the 0.20 strip's,
  * which printed best (owner, 2026-11-26: "20 was the best"); the hinge gaps are looser
  * than any strip so far and untested until the hinge test strip prints.
  */
 const DEFAULTS: Required<Omit<FaceplateParams, 'hingeAxisHeight'>> = {
-  /** Plate and door thickness (doors are flush on both faces). */
-  plateThickness: 4.5,
+  plateThickness: DEFAULT_PLATE_THICKNESS,
   /** Chamfer on the room-side outer edge. */
   edgeChamfer: 1,
   cornerRadius: 3,
@@ -180,11 +188,11 @@ const DEFAULTS: Required<Omit<FaceplateParams, 'hingeAxisHeight'>> = {
   /** Length along the hinge of the stop span at each end. */
   stopLength: 4,
   /** Degrees; the door's back face lands on the plate's stop face here. Short of 90 so gravity has a long closing arm. */
-  stopAngle: 75,
+  stopAngle: 80,
   /** Least horizontal offset (mm) of an open door's centre of mass from its axis, closing side: beats hinge friction. */
   minClosingArm: 1,
   /** Least height of the stop face the door's back face lands on. */
-  minStopFace: 0.7,
+  minStopFace: 0.8,
   /** Kept clear inside the box interior walls. */
   boxMargin: 2,
   /** Keep-out radius around each screw for the box's screw bosses. */
