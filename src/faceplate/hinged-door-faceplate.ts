@@ -14,9 +14,12 @@
  * - plate knuckles: a short round knuckle on the plate (45 degree teardrop underneath),
  *   with a 45 degree cone on each end that faces a door knuckle;
  * - door knuckles: a round knuckle on the door (45 degree teardrop underneath) with a
- *   conical socket at each end that the plate cone runs in. The cones are the axial
- *   bearing: each flat cone tip seats on its socket floor (coneClearance away) before the
- *   knuckle end faces (knuckleGap apart) can meet;
+ *   conical socket at each end that the plate cone runs in. The cones are the only
+ *   bearing: the door hangs on their flanks (radial play coneClearance * sqrt 2), every
+ *   other hinge face (knuckles, stop notch) sits bearingMargin further off, so nothing
+ *   but the small cones rubs while gravity closes the door (`verifyHinge` proves it over
+ *   the swing). Axially, each flat cone tip seats on its socket floor (coneTipGap away)
+ *   before the knuckle end faces (knuckleGap apart) or the door ends (doorGap) can meet;
  * - stop spans at both ends: plain door edge, with a notch in the plate above the axis;
  *   at the stop angle the door's back face lands flat on the notch's outer wall.
  * Plate and both doors print as one job, face down and closed, as three separate bodies:
@@ -108,6 +111,8 @@ export interface FaceplateParams {
   coneTipRadius?: number;
   coneEngagement?: number;
   coneClearance?: number;
+  coneTipGap?: number;
+  bearingMargin?: number;
   socketWall?: number;
   layerHeight?: number;
   layerGapLayers?: number;
@@ -116,11 +121,32 @@ export interface FaceplateParams {
 
 type ResolvedParams = Required<Omit<FaceplateParams, 'hingeAxisHeight'>> & { readonly hingeAxisHeight?: number };
 
+/** How much further than the cones every other hinge face sits from a door hanging on them (radially, mm). */
+const BEARING_MARGIN = 0.08;
+
+/**
+ * The hinge gaps for a given hinge play: how far (mm) a door can move across its axis,
+ * hanging on its cones. One number sets them all, so the cones always bear first: the cone
+ * flank gap is the play / sqrt 2 (45 degree flanks), and the knuckle clearance and knuckle
+ * end gap are the play plus the bearing margin (pass the same bearingMargin param). The seam
+ * (doorGap, bedChamfer) and the axial play (coneTipGap) do not change with it.
+ */
+export function hingeGaps(play: number, margin = BEARING_MARGIN): Required<Pick<FaceplateParams, 'coneClearance' | 'hingeClearance' | 'knuckleGap'>> {
+  return { coneClearance: play / Math.SQRT2, hingeClearance: play + margin, knuckleGap: play + margin };
+}
+
+/**
+ * Hinge play of the faceplate defaults: the middle strip of the hinge test, which brackets
+ * it (owner, 2026-11-26, after the 0.10 / 0.15 / 0.20 strips: "none of them close on their
+ * own", "the hinge needs to have more "give"").
+ */
+export const DEFAULT_HINGE_PLAY = 0.3;
+
 /**
  * Defaults for a Bambu Lab P2S at 0.12 mm layers (owner, 2026-11-25: "We can go tighter on
- * gaps. I have a Bambi p2s and can print ~12mm layers"). Proven on the owner's earlier
- * 0.2 mm-layer prints: cone clearance 0.18, knuckle end gap 0.3, layer gap 0.25. Every
- * gap below those is untested until the hinge test strip prints.
+ * gaps. I have a Bambi p2s and can print ~12mm layers"). The seam gaps are the 0.20 strip's,
+ * which printed best (owner, 2026-11-26: "20 was the best"); the hinge gaps are looser
+ * than any strip so far and untested until the hinge test strip prints.
  */
 const DEFAULTS: Required<Omit<FaceplateParams, 'hingeAxisHeight'>> = {
   /** Plate and door thickness (doors are flush on both faces). */
@@ -138,13 +164,16 @@ const DEFAULTS: Required<Omit<FaceplateParams, 'hingeAxisHeight'>> = {
   lapWidth: 3,
   /**
    * Gap between vertical walls of different bodies (XY): the seam, the door ends and the
-   * hinge lines, so the visible room-face gap. Untested (0.3 proven on knuckle end faces).
+   * hinge lines, so the visible room-face gap. 0.20 printed best of 0.10 / 0.15 / 0.20.
    */
-  doorGap: 0.15,
-  /** Gap around the knuckles (normal to their round and 45 degree faces). Untested below 0.18. */
-  hingeClearance: 0.12,
-  /** Axial gap between knuckle end faces (vertical walls); above coneClearance. Untested below 0.3. */
-  knuckleGap: 0.15,
+  doorGap: 0.2,
+  /**
+   * Gap around the knuckles (normal to their round and 45 degree faces), and the stop notch
+   * floor's drop below the door's hinge face at the stop: see hingeGaps.
+   */
+  hingeClearance: hingeGaps(DEFAULT_HINGE_PLAY).hingeClearance,
+  /** Axial gap between knuckle end faces (vertical walls): see hingeGaps. */
+  knuckleGap: hingeGaps(DEFAULT_HINGE_PLAY).knuckleGap,
   /** Odd: plate knuckles at both ends, door knuckles between. */
   knuckleCount: 5,
   /** Length along the hinge of the stop span at each end. */
@@ -167,13 +196,26 @@ const DEFAULTS: Required<Omit<FaceplateParams, 'hingeAxisHeight'>> = {
   countersinkAngle: 82,
   /** Flat tip of each 45 degree cone (proven at 0.4). */
   coneTipRadius: 0.4,
-  /** How far the cone reaches into its socket past the door knuckle face (radially, = axially at 45 degrees). */
-  coneEngagement: 0.5,
   /**
-   * Gap between a cone and its socket, normal to the 45 degree flank and axially at the flat
-   * tip: the door's axial play each way. Its flank gap stacks coneClearance * sqrt 2 in z.
+   * How far the cone reaches into its socket past the door knuckle face (radially, = axially
+   * at 45 degrees). The door hangs on the flank from the tip out to here, so the shorter it
+   * is, the smaller the radius its friction acts at (mean coneTipRadius + coneEngagement / 2).
    */
-  coneClearance: 0.12,
+  coneEngagement: 0.35,
+  /**
+   * Gap between a cone and its socket, normal to the 45 degree flank: the door hangs on the
+   * flank with coneClearance * sqrt 2 of radial play (see hingeGaps), which also stacks in z.
+   */
+  coneClearance: hingeGaps(DEFAULT_HINGE_PLAY).coneClearance,
+  /**
+   * Axial gap between each flat cone tip and its socket floor (vertical walls): the door's
+   * axial play each way. Held at the 0.20 strip's 0.15: the door's weight puts no load
+   * along the axis, and more play let earlier test doors slide side to side. Under doorGap,
+   * so the door ends never reach the recess end walls.
+   */
+  coneTipGap: 0.15,
+  /** Least radial gap between a door hanging on its cones and any other plate face over the swing (mm). */
+  bearingMargin: BEARING_MARGIN,
   /** Thinnest door-knuckle wall around a socket; sets the door knuckle radius. */
   socketWall: 1,
   /** Print layer height. */
@@ -183,8 +225,8 @@ const DEFAULTS: Required<Omit<FaceplateParams, 'hingeAxisHeight'>> = {
    * whatever the layer alignment.
    */
   layerGapLayers: 1.25,
-  /** 45 degree chamfer on the room-face edges of every gap, against elephant's foot. */
-  bedChamfer: 0.1,
+  /** 45 degree chamfer on the room-face edges of every gap, against elephant's foot. 0.15 with the 0.20 strip's seam. */
+  bedChamfer: 0.15,
 };
 
 export interface ParameterDefinition {
@@ -208,6 +250,8 @@ export const faceplateParameterDefinitions = (): ParameterDefinition[] => [
   param('hingeClearance', 'Knuckle clearance (mm):'),
   param('knuckleGap', 'Knuckle end gap (mm):'),
   param('coneClearance', 'Cone clearance (mm):'),
+  param('coneTipGap', 'Cone tip axial gap (mm):'),
+  param('bearingMargin', 'Bearing margin beyond the cones (mm):'),
   param('layerHeight', 'Layer height (mm):'),
   param('bedChamfer', 'Bed-edge chamfer (mm):'),
   param('maxSwingDepth', 'Max swing depth into box (mm):'),
@@ -230,10 +274,13 @@ function resolveParams(params: FaceplateParams = {}): ResolvedParams {
   if (!(r.lapThickness > 0 && r.lapThickness < r.plateThickness)) fail('lapThickness must be inside the plate');
   if (r.cornerRadius <= r.edgeChamfer) fail('cornerRadius must exceed edgeChamfer');
   if (!(r.coneTipRadius > 0 && r.coneEngagement > 0)) fail('coneTipRadius and coneEngagement must be positive');
-  if (!(r.doorGap > 0 && r.hingeClearance > 0 && r.knuckleGap > 0 && r.layerHeight > 0 && r.layerGapLayers >= 1)) {
+  if (!(r.doorGap > 0 && r.hingeClearance > 0 && r.knuckleGap > 0 && r.coneTipGap > 0 && r.bearingMargin >= 0 && r.layerHeight > 0 && r.layerGapLayers >= 1)) {
     fail('gaps, layerHeight must be positive and layerGapLayers at least 1');
   }
-  if (r.coneClearance >= r.knuckleGap) fail('coneClearance must be under knuckleGap, so the cones seat axially before the knuckle end faces meet');
+  // Axial: the flat tip seats before the flank (axial shift coneClearance * sqrt 2), the knuckle end faces or the door ends.
+  if (r.coneTipGap >= Math.min(r.coneClearance * Math.SQRT2, r.knuckleGap, r.doorGap)) {
+    fail('coneTipGap must be under coneClearance * sqrt 2, knuckleGap and doorGap, so each cone tip seats axially before its flank, the knuckle end faces or the door ends meet');
+  }
   // Gaps stacked in z: the 45 degree cone flanks and knuckle teardrops (clearance * sqrt 2 tall).
   if (Math.min(r.coneClearance, r.hingeClearance) * Math.SQRT2 < layerGap - 1e-9) {
     fail(`every gap stacked in z must be at least layerGap (${layerGap.toFixed(3)} mm): coneClearance and hingeClearance need ${(layerGap / Math.SQRT2).toFixed(3)}`);
@@ -325,7 +372,10 @@ interface ConeJoint {
   readonly tipRadius: number;
   /** Cone length, base to tip (45 degree flank). */
   readonly length: number;
+  /** Normal to the flank; the radial play is clearance * sqrt 2. */
   readonly clearance: number;
+  /** Axial gap from the flat tip to the socket floor. */
+  readonly tipGap: number;
   /** Socket radius where the socket meets the door knuckle face. */
   readonly mouthRadius: number;
 }
@@ -367,6 +417,7 @@ function coneJointOf(p: ResolvedParams): ConeJoint {
     tipRadius: p.coneTipRadius,
     length: baseRadius - p.coneTipRadius,
     clearance: p.coneClearance,
+    tipGap: p.coneTipGap,
     mouthRadius: baseRadius - p.knuckleGap + p.coneClearance * Math.SQRT2,
   };
 }
@@ -876,8 +927,9 @@ const hingeZone = (layout: Layout, door: Door): Point2[] => {
 /**
  * Proves the hinge, door-relative, over each kind of span: the sections print (no overhang
  * past 45 degrees), the closed door keeps the designed gap from the plate, the door swings
- * from closed to the stop without entering the plate, and at the stop angle the door's back
- * face lands on the stop face and blocks any further swing.
+ * from closed to the stop without entering the plate, hanging on its cones it touches no
+ * other plate face anywhere in the swing, and at the stop angle the door's back face lands
+ * on the stop face and blocks any further swing.
  */
 function verifyHinge(layout: Layout): void {
   const { p, theta, hinge } = layout;
@@ -896,18 +948,36 @@ function verifyHinge(layout: Layout): void {
     const reach = Math.max(...[...zone, ...hinge.doorKnuckle].map(([u, v]) => Math.hypot(u, v)));
     const steps = Math.ceil((theta * reach) / SWEEP_TOLERANCE);
     const seat = p.ledgeDepth + layerGapOf(p) - hinge.height;
+    // A door hangs on its cones by their radial play; bearingMargin more must still clear.
+    const ledgeTop = p.ledgeDepth - hinge.height;
+    const hang = hinge.cone.clearance * Math.SQRT2 + p.bearingMargin;
     for (const kind of ['stop', 'door', 'plate', 'end'] as const) {
-      const { door: doorSection, plate } = spanSections(hinge, zone, kind, seat, p.ledgeDepth - hinge.height);
+      const { door: doorSection, plate } = spanSections(hinge, zone, kind, seat, ledgeTop);
       const where = kind === 'end' ? `${name} end over its ledge` : `${name} over a ${kind} span`;
       // A door end prints on its ledge, layerGap clear: its flat underside is a seat, not an overhang.
       doorSection.forEach((pts) => verifyOverhangs(where, pts, kind === 'end' ? seat : hinge.bed));
       plate.forEach((pts) => verifyOverhangs(where, pts, hinge.bed));
       const printGap = piecesDistance(doorSection, plate);
-      if (printGap < Math.min(p.doorGap, p.hingeClearance) - BOOLEAN_EPS) fail(`${where}: only ${printGap.toFixed(3)} mm from the plate as printed`);
+      if (printGap < Math.min(p.doorGap, p.hingeClearance, layerGapOf(p)) - BOOLEAN_EPS) fail(`${where}: only ${printGap.toFixed(3)} mm from the plate as printed`);
       for (let k = 1; k <= steps; k += 1) {
         const angle = (theta * k) / steps;
         if (anyOverlap(doorSection.map((pts) => pts.map((pt) => rotate(pt, angle))), plate)) {
           fail(`${where} hits the plate at ${((angle * 180) / Math.PI).toFixed(1)} deg`);
+        }
+      }
+      // Hanging on its cones (dropped by their radial play, about its own axis), the door
+      // must clear every other plate face by bearingMargin over the whole swing, so only the
+      // cones rub. The end ledge is left out: it is the closed door's seat, which a door end
+      // reaches in the last part of closing, where gravity's closing arm is longest.
+      const others = kind === 'end' ? spanSections(hinge, zone, 'stop', seat, ledgeTop).plate : plate;
+      for (let k = 0; k <= steps; k += 1) {
+        const angle = (theta * k) / steps;
+        const hanging = doorSection.map((pts) => pts.map((pt): Point2 => {
+          const [u, v] = rotate(pt, angle);
+          return [u, v - hang];
+        }));
+        if (anyOverlap(hanging, others)) {
+          fail(`${where}, hanging on its cones, comes within bearingMargin (${p.bearingMargin} mm) of the plate at ${((angle * 180) / Math.PI).toFixed(1)} deg: the hinge would rub there`);
         }
       }
       if (kind === 'stop') {
@@ -974,7 +1044,7 @@ function verifyConeJoint(layout: Layout): void {
   if (hinge.doorKnuckleRadius < cone.mouthRadius + p.socketWall - 1e-9) fail('socket wall thinner than socketWall');
   const spans = knuckleSpans(layout);
   if (!(spans[0]!.length > 0)) fail('no room for the knuckles between the stop spans');
-  const socketDepth = cone.length + cone.clearance - p.knuckleGap;
+  const socketDepth = cone.length + cone.tipGap - p.knuckleGap;
   if (spans[1]!.length < 2 * socketDepth + p.socketWall) fail('door knuckles too short for a socket at each end');
 }
 
@@ -1119,7 +1189,8 @@ function frustumOnAxis(axis: Point2, a0: number, r0: number, a1: number, r1: num
 /**
  * Print-in-place joint on one hinge: a cone out of each plate knuckle face that meets a
  * door knuckle, and the matching socket in that door knuckle (socket = cone grown by the
- * clearance normal to every face, starting at the plate knuckle face so it cuts cleanly).
+ * clearance normal to its flank and coneTipGap past its tip, starting at the plate knuckle
+ * face so it cuts cleanly).
  */
 function coneJoint(layout: Layout, axis: Point2): { cones: Geom3[]; sockets: Geom3[] } {
   const { cone } = layout.hinge;
@@ -1133,7 +1204,7 @@ function coneJoint(layout: Layout, axis: Point2): { cones: Geom3[]; sockets: Geo
     cones: ends.map(({ face, dir }) =>
       frustumOnAxis(axis, face - dir * CONE_ROOT, cone.baseRadius + CONE_ROOT, face + dir * cone.length, cone.tipRadius)),
     sockets: ends.map(({ face, dir }) =>
-      frustumOnAxis(axis, face, cone.baseRadius + grow, face + dir * (cone.length + cone.clearance), cone.tipRadius + grow - cone.clearance)),
+      frustumOnAxis(axis, face, cone.baseRadius + grow, face + dir * (cone.length + cone.tipGap), cone.tipRadius + grow - cone.tipGap)),
   };
 }
 

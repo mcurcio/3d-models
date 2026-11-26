@@ -7,27 +7,35 @@
  * the half-lap, resting on the end ledges, each on a plate-door-plate hinge with a stop
  * span at each end.
  *
- * Tuned for a Bambu Lab P2S at 0.12 mm layers (layer air gap 0.15 mm). The strips step
- * every gap together, labelled on each plate's back with the door gap in hundredths of a mm:
+ * Tuned for a Bambu Lab P2S at 0.12 mm layers (layer air gap 0.15 mm). The seam is the
+ * faceplate's (door gap 0.20, bed chamfer 0.15: the 0.20 strip of the last test, which
+ * printed best) and so is the axial play (cone tip gap 0.15). The strips step only the
+ * hinge's give: the hinge play, how far a door can move across its axis while it hangs on
+ * its cones. Each strip is labelled on its plate back with that play in hundredths of a mm
+ * (24, 30, 36; none reuses an earlier strip's label: 10 / 15 / 20 / 18 / 21 / 25):
  *
- *   label  doorGap  knuckleGap  hingeClearance  coneClearance  bedChamfer
- *   10     0.10     0.12        0.11            0.11           0.05   tight
- *   15     0.15     0.15        0.12            0.12           0.10   recommended (the faceplate defaults)
- *   20     0.20     0.20        0.15            0.15           0.15   looser
+ *   label  hinge play  coneClearance  hingeClearance = knuckleGap
+ *   24     0.24        0.170          0.32
+ *   30     0.30        0.212          0.38    the faceplate defaults
+ *   36     0.36        0.255          0.44
  *
- * None of these is proven yet (the earlier 0.2 mm-layer prints proved cone clearance 0.18,
- * knuckle end gap 0.3, layer gap 0.25 and bed chamfer 0.3). Print it as is, face down;
- * check that each door breaks free, swings up to stand upright on its stop and falls closed
- * on its own, and how the seams look from the room side. The tightest strip that does all
- * of that sets the faceplate's gaps.
+ * (hingeGaps in src/faceplate/hinged-door-faceplate.ts derives each strip's gaps from the
+ * play, so the knuckles and stop notch always sit bearingMargin, 0.08, further off than
+ * the cones and the door rubs only on the cones.) The last strips (10 / 15 / 20) all broke
+ * free but none fell closed on its own. Print it as is, face down; check that each door
+ * breaks free, swings up to stand upright on its stop and falls closed on its own, and that
+ * it does not wobble more than you like. The tightest strip that falls closed sets the
+ * faceplate's hinge play (DEFAULT_HINGE_PLAY).
  */
 
 import modeling from '@jscad/modeling';
 import type { Geom3 } from '@jscad/modeling/src/geometries/geom3';
 import { triangulated, weldTJunctions } from '../core/index.js';
 import {
+  DEFAULT_HINGE_PLAY,
   ONE_GANG,
   faceplateLayoutSummary,
+  hingeGaps,
   faceplatePrintLayout,
   solvedHingeAxisHeight,
   type FaceplateParams,
@@ -53,11 +61,8 @@ const TEST_STRIP: GangSpec = {
   hingeAxis: ONE_GANG.hingeAxis,
 };
 
-const VARIANTS: readonly FaceplateParams[] = [
-  { doorGap: 0.1, knuckleGap: 0.12, hingeClearance: 0.11, coneClearance: 0.11, bedChamfer: 0.05 },
-  { doorGap: 0.15, knuckleGap: 0.15, hingeClearance: 0.12, coneClearance: 0.12, bedChamfer: 0.1 },
-  { doorGap: 0.2, knuckleGap: 0.2, hingeClearance: 0.15, coneClearance: 0.15, bedChamfer: 0.15 },
-];
+/** Hinge play of each strip (mm): the faceplate default in the middle, 0.06 either side. */
+const HINGE_PLAYS: readonly number[] = [-0.06, 0, 0.06].map((step) => DEFAULT_HINGE_PLAY + step);
 const STRIP_SPACING = 6;
 /** Under the faceplate's 1 mm: see main. */
 const STRIP_MIN_CLOSING_ARM = 0.9;
@@ -95,9 +100,9 @@ function embossedLabel(text: string, x: number, y: number): Geom3 {
 }
 
 export const main = (params: FaceplateParams = {}): Geom3[] =>
-  VARIANTS.flatMap((variant, i) => {
+  HINGE_PLAYS.flatMap((play, i) => {
     const x = i * (TEST_STRIP.plateWidth + STRIP_SPACING);
-    const gangParams: FaceplateParams = { ...params, ...variant, plateThickness: PLATE_THICKNESS };
+    const gangParams: FaceplateParams = { ...params, ...hingeGaps(play), plateThickness: PLATE_THICKNESS };
     // The 1-gang's own axis height at these gaps, so the strip's hinge and stop are the 1-gang's.
     // Its short doors lose more of their face layer over the end ledges, so their centre of
     // mass sits a little higher and the closing arm comes out ~0.06 mm under the 1-gang's:
@@ -111,7 +116,7 @@ export const main = (params: FaceplateParams = {}): Geom3[] =>
     const [plate, ...doors] = faceplatePrintLayout(TEST_STRIP, stripParams).map((part) => translate([x, 0, 0], part));
     // Label midway between the ledge recess end and the plate edge.
     const labelY = (faceplateLayoutSummary(TEST_STRIP, stripParams).recessAlong / 2 + TEST_STRIP.plateHeight / 2) / 2;
-    const label = embossedLabel(String(Math.round(variant.doorGap! * 100)), x, labelY);
+    const label = embossedLabel(String(Math.round(play * 100)), x, labelY);
     // Triangulated first: the plate's snapped faces are not all quite planar, which can make
     // the union drop the label and tear the plate back.
     return [weldTJunctions(union(triangulated(plate!), label)), ...doors];
