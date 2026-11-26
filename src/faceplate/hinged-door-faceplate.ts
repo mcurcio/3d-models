@@ -15,7 +15,10 @@
  *   pushed through the knuckles from one end.
  * - 'print-in-place': plate and both doors print as one job, face down and closed. Each door
  *   knuckle carries a 45 degree cone at both ends that runs in a conical socket in the next
- *   plate knuckle. Every knuckle underside is cut to 45 degrees, and the half-lap and the
+ *   plate knuckle. The cones are the axial bearing: each flat cone tip seats on its socket
+ *   floor (coneClearance away) before the knuckle end faces (knuckleGap apart) can meet, so
+ *   the door's axial play is coneClearance each way and the large end faces never rub.
+ *   Every knuckle underside is cut to 45 degrees, and the half-lap and the
  *   end ledges become 45 degree seats lifted one layer gap clear, so nothing overhangs more
  *   than 45 degrees and no door touches the plate or the other door. The room-face edges
  *   of every gap are chamfered against elephant's foot.
@@ -92,6 +95,7 @@ export interface FaceplateParams {
   lapWidth?: number;
   doorGap?: number;
   hingeClearance?: number;
+  knuckleGap?: number;
   pinHoleDiameter?: number;
   knuckleWall?: number;
   knuckleCount?: number;
@@ -131,8 +135,13 @@ const DEFAULTS: ResolvedParams = {
   lapWidth: 3,
   /** Door-to-frame and door-to-door gap. */
   doorGap: 0.4,
-  /** Axial gap between knuckles and radial gap between a knuckle and the plate back. */
+  /** Radial gap between a knuckle and the plate back. */
   hingeClearance: 0.3,
+  /**
+   * Axial gap between neighbouring knuckle end faces. Printed, these are vertical walls, so
+   * XY tolerance sets it, not layerGap; with cones it must exceed coneClearance.
+   */
+  knuckleGap: 0.3,
   /** Pin hole for 1.75 mm filament. */
   pinHoleDiameter: 1.9,
   knuckleWall: 1.6,
@@ -157,8 +166,12 @@ const DEFAULTS: ResolvedParams = {
   /** Cone on each door-knuckle end: base radius on the knuckle face, flat tip radius (45 degree flank). */
   coneBaseRadius: 1.5,
   coneTipRadius: 0.4,
-  /** Gap between a cone and its socket, normal to the surfaces (radial gap is this times sqrt 2). */
-  coneClearance: 0.35,
+  /**
+   * Gap between a cone and its socket, normal to the 45 degree flank and axially at the flat
+   * tip: the door's axial play is this each way, its radial play this times sqrt 2. 0.25 is
+   * the tightest the first hinge test printed (all of 0.25, 0.35 and 0.45 swung free).
+   */
+  coneClearance: 0.25,
   /** Thinnest plate-knuckle wall around a socket; sets the knuckle radius. */
   socketWall: 1,
   /** Least air gap wherever a door sits over the plate or the other door (at least one layer). */
@@ -185,6 +198,7 @@ export const faceplateParameterDefinitions = (hinge: HingeStyle = DEFAULTS.hinge
   param('stopAngle', 'Door stop angle (deg):'),
   param('doorGap', 'Door gap (mm):'),
   param('hingeClearance', 'Hinge clearance (mm):'),
+  param('knuckleGap', 'Knuckle end gap (mm):'),
   ...(hinge === 'pin'
     ? [param('pinHoleDiameter', 'Pin hole diameter (mm):')]
     : [param('coneClearance', 'Cone clearance (mm):'), param('layerGap', 'Layer air gap (mm):'), param('bedChamfer', 'Bed-edge chamfer (mm):')]),
@@ -206,8 +220,10 @@ function resolveParams(params: FaceplateParams = {}): ResolvedParams {
   if (p.cornerRadius <= p.edgeChamfer) fail('cornerRadius must exceed edgeChamfer');
   if (p.hinge === 'print-in-place') {
     if (!(p.coneTipRadius > 0 && p.coneTipRadius < p.coneBaseRadius)) fail('coneTipRadius must be in (0, coneBaseRadius)');
-    if (p.coneBaseRadius - p.coneTipRadius <= p.hingeClearance) fail('cones must reach past the knuckle gap');
-    if (Math.min(p.coneClearance, p.hingeClearance, p.doorGap) < p.layerGap) fail('every hinge and door gap must be at least layerGap');
+    if (p.coneBaseRadius - p.coneTipRadius <= p.knuckleGap) fail('cones must reach past the knuckle gap');
+    if (p.coneClearance >= p.knuckleGap) fail('coneClearance must be under knuckleGap, so the cones seat axially before the knuckle end faces meet');
+    // Gaps stacked in z: knuckle over plate back, door gap, and the cone flank (45 degrees, so coneClearance * sqrt 2 tall).
+    if (Math.min(p.coneClearance * Math.SQRT2, p.hingeClearance, p.doorGap) < p.layerGap) fail('every gap stacked in z must be at least layerGap');
     if (p.ledgeDepth + p.layerGap >= p.plateThickness || p.lapThickness + p.layerGap >= p.plateThickness) fail('seats leave no door above the layer gap');
     if (p.plateThickness - p.ledgeDepth - p.layerGap >= p.ledgeWidth - p.doorGap + 1) fail('ledgeWidth too narrow for the 45 degree door seat');
   }
@@ -257,7 +273,8 @@ function resolveHinge(p: ResolvedParams): Hinge {
   }
   const c = p.hingeClearance;
   const length = p.coneBaseRadius - p.coneTipRadius;
-  const mouthRadius = p.coneBaseRadius - c + p.coneClearance * Math.SQRT2;
+  // The socket mouth is on the plate knuckle face, knuckleGap along the cone from its base.
+  const mouthRadius = p.coneBaseRadius - p.knuckleGap + p.coneClearance * Math.SQRT2;
   // The plate knuckle's 45 degree cut lies (d0 - doorGap) / sqrt 2 from the axis; size the
   // knuckle so that cut leaves socketWall around the socket mouth.
   const radius = Math.SQRT2 * (mouthRadius + p.socketWall) - c + p.doorGap;
@@ -677,7 +694,7 @@ function verifyConeJoint(layout: Layout): void {
   const reach = (hp: HalfPlane): number => Math.min(hinge.radius, side(hp, [0, 0]) / Math.hypot(...hp.normal));
   if (reach(clips.door) < cone.baseRadius + CONE_ROOT) fail('cone base does not fit the door knuckle');
   if (reach(clips.frame) < cone.mouthRadius + p.socketWall - 1e-9) fail('socket wall thinner than socketWall');
-  const socketDepth = cone.length + cone.clearance - p.hingeClearance;
+  const socketDepth = cone.length + cone.clearance - p.knuckleGap;
   if (knuckleSpans(layout)[0]!.length < 2 * socketDepth + p.socketWall) fail('knuckles too short for a socket at each end');
 }
 
@@ -720,7 +737,7 @@ interface KnuckleSpan {
 
 /** Knuckles alternate frame/door along the opening length, frame knuckles at both ends. */
 function knuckleSpans(layout: Layout): KnuckleSpan[] {
-  const { knuckleCount: n, hingeClearance: c, doorGap } = layout.p;
+  const { knuckleCount: n, knuckleGap: c, doorGap } = layout.p;
   const span = 2 * (layout.halfLength - doorGap);
   const length = (span - (n - 1) * c) / n;
   return Array.from({ length: n }, (_, i) => ({ a0: -span / 2 + i * (length + c), length, onFrame: i % 2 === 0 }));

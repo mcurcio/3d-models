@@ -12,4 +12,4 @@
 export type { I3d, Transform3d } from './types.js';
 export { Model3d, TransformedModel, Composite } from './modeling.js';
 export { AnchoredModel, Placement } from './anchored.js';
-export { weldTJunctions } from './mesh.js';
+export { triangulated, weldTJunctions } from './mesh.js';

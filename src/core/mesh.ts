@@ -70,3 +70,26 @@ function verticesInsideEdge(start: Vec3, end: Vec3, vertices: readonly Vec3[]): 
     .sort((a, b) => a.t - b.t)
     .map(({ v }) => v);
 }
+
+/**
+ * Splits every polygon into a fan of triangles, after dropping vertices that sit on a
+ * straight edge (which would fan into zero-area slivers; weldTJunctions on the result puts
+ * any that are needed back). A face that a snap has left slightly non-planar then stops
+ * misleading later booleans: JSCAD's BSP takes each polygon's plane from its vertices and
+ * can misclassify the space beside a non-planar one, dropping a solid fused onto it.
+ * Triangles are always planar. JSCAD's polygons are convex, so a fan is exact.
+ */
+export function triangulated(geometry: Geom3): Geom3 {
+  return geom3.create(
+    geom3.toPolygons(geometry).flatMap((polygon) => {
+      const ring = polygon.vertices as Vec3[];
+      const corners = ring.filter((v, i) => {
+        const prev = ring[(i + ring.length - 1) % ring.length]!;
+        const next = ring[(i + 1) % ring.length]!;
+        return verticesInsideEdge(prev, next, [v]).length === 0;
+      });
+      const [first, ...rest] = corners;
+      return rest.slice(0, -1).map((v, i) => poly3.create([first!, v, rest[i + 1]!]));
+    }),
+  );
+}
