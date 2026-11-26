@@ -592,28 +592,43 @@ const doorPieces = (door: Door): Point2[][] => [door.body, door.knuckle];
 
 const movedPieces = (door: Door, angle: number): Point2[][] => doorPieces(door).map((pts) => pts.map((pt) => swing(pt, door, angle)));
 
-/** Highest point of a door anywhere in its swing (sampled each degree, and at the stop). */
+/**
+ * Door angles from closed to `theta` (both ends), every 0.1 degree: the one grid that the
+ * layout solve (swing depth, outboard reach) and verifySwing's footprint and depth checks
+ * all sample, so the check never meets an angle the solve skipped. A polygon corner peaks
+ * between samples by under ~1e-6 mm.
+ */
+function swingAngles(theta: number): number[] {
+  const steps = Math.ceil((theta * 1800) / Math.PI - 1e-9);
+  return Array.from({ length: steps + 1 }, (_, k) => (theta * k) / steps);
+}
+
+/**
+ * The part of a section at or above a level (v door-relative, or z local): the points where
+ * its edges cross the level included, so what it reaches changes continuously as a corner
+ * swings through the level (a corner-only test jumps when the corner crosses).
+ */
+const aboveLevel = (pts: Point2[], level: number): Point2[] => clip(pts, { point: [0, level], normal: [0, 1] });
+
+/** Highest point of a door anywhere in its swing. */
 function maxSweepZ(door: Door, theta: number): number {
-  const steps = Math.ceil((theta * 180) / Math.PI);
   let top = -Infinity;
-  for (let k = 0; k <= steps; k += 1) {
-    for (const pt of movedPieces(door, (theta * k) / steps).flat()) top = Math.max(top, pt[1]);
+  for (const angle of swingAngles(theta)) {
+    for (const pt of movedPieces(door, angle).flat()) top = Math.max(top, pt[1]);
   }
   return top;
 }
 
 /** How far outboard of the axis any hinge part reaches above the plate back, over the swing (door-relative). */
 function outboardReachOf(h: HingeSections, theta: number): number {
-  // Every 0.1 degree, so a polygon corner never peaks between samples by more than ~1e-6 mm.
-  const steps = Math.ceil((theta * 1800) / Math.PI);
   // The door body near the hinge (its far end rises away from the plate) and the door knuckle.
   const moving = [[[0, h.bed], [3 * (h.height + h.depth), h.bed], [3 * (h.height + h.depth), h.back], [0, h.back]] as Point2[], h.doorKnuckle];
   let reach = 0;
-  const visit = ([u, v]: Point2): void => {
-    if (v > h.back + 1e-9) reach = Math.max(reach, -u);
+  const visit = (pts: Point2[]): void => {
+    for (const [u] of aboveLevel(pts, h.back)) reach = Math.max(reach, -u);
   };
-  for (let k = 0; k <= steps; k += 1) moving.flat().forEach((pt) => visit(rotate(pt, (theta * k) / steps)));
-  h.plateKnuckle.forEach(visit);
+  for (const angle of swingAngles(theta)) moving.forEach((pts) => visit(pts.map((pt) => rotate(pt, angle))));
+  visit(h.plateKnuckle);
   return reach;
 }
 
@@ -1005,24 +1020,27 @@ function verifySwing(layout: Layout): void {
   const fail = (why: string): never => {
     throw new Error(`hinged-door faceplate swing check: ${why}`);
   };
-  // 1 um slack: the reach is sampled at other angles than this check.
-  const inFootprint = (pts: Point2[]): boolean => pts.every(([s, z]) => z <= T + 1e-9 || Math.abs(s) <= acrossLimit + 1e-3);
+  // Every point of a section above the plate back (edge crossings included, as the solve
+  // measures it) stays inside acrossLimit. The solve samples the same angles, so the slack
+  // is for rounding only.
+  const inFootprint = (pts: Point2[]): boolean => aboveLevel(pts, T).every(([s]) => Math.abs(s) <= acrossLimit + 1e-6);
+  const deg = (angle: number): string => ((angle * 180) / Math.PI).toFixed(1);
   doors.forEach((door) => {
     if (!inFootprint(door.frameKnuckle)) fail('a plate knuckle leaves the box footprint');
     verifyOverhangs('door body', door.body, 0);
   });
-  const steps = 90;
   for (const [index, door] of doors.entries()) {
     const name = index === 0 ? 'door A' : 'door B';
-    const other = doors[1 - index]!;
-    for (let k = 0; k <= steps; k += 1) {
-      const angle = (theta * k) / steps;
-      const deg = ((angle * 180) / Math.PI).toFixed(1);
+    for (const angle of swingAngles(theta)) {
       const pieces = movedPieces(door, angle);
-      if (index === 1 && k > 0 && overlaps(pieces[0]!, other.body)) fail(`${name} hits door A at ${deg} deg`);
-      if (!pieces.every(inFootprint)) fail(`${name} leaves the box footprint at ${deg} deg`);
-      if (pieces.flat().some(([, z]) => z - T > p.maxSwingDepth + 1e-6)) fail(`${name} exceeds the swing depth at ${deg} deg`);
+      if (!pieces.every(inFootprint)) fail(`${name} leaves the box footprint at ${deg(angle)} deg`);
+      if (pieces.flat().some(([, z]) => z - T > p.maxSwingDepth + 1e-6)) fail(`${name} exceeds the swing depth at ${deg(angle)} deg`);
     }
+  }
+  const steps = 90;
+  for (let k = 1; k <= steps; k += 1) {
+    const angle = (theta * k) / steps;
+    if (overlaps(movedPieces(doors[1], angle)[0]!, doors[0].body)) fail(`door B hits door A at ${deg(angle)} deg`);
   }
   const hit = aHitsOpenB(layout, theta);
   if (hit !== null) fail(`door A hits door B (B at ${p.stopAngle} deg) at ${((hit * 180) / Math.PI).toFixed(1)} deg`);
