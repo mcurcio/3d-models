@@ -364,15 +364,18 @@ sits on so the two fuse.
 ## Gothic wand holder (`src/wand-holder/`)
 
 Frame: X centred, Y up from the panel's bottom edge, Z out from the wall (0 = back). Parts
-print in that pose. Models: `wand-holder-gothic-top`, `-bottom` and `-hardware`.
+print in that pose. Models: `wand-holder-gothic-top`, `-bottom`, `-hardware`
+and `-fit-test`. Joints hold without glue: tongue and groove plus snap-in keys at the seam, latches on the cradles.
 
 | Symbol | Where | Signature | Purpose |
 |--------|-------|-----------|---------|
-| `WandHolderParams`, `WAND_HOLDER_DEFAULTS`, `CONSTRUCTION` | `src/wand-holder/params.ts:16`, `:50`, `:69` | | Wand count, sizes and title; fixed joint, fit and keyhole dimensions. |
-| `resolveWandHolder` | `src/wand-holder/params.ts:110` | `(params?) => ResolvedWandHolder` | Derived landmarks; throws when wands, cradles or title would not fit. |
-| `wandHolderPanel` | `src/wand-holder/engine.ts:177` | `(half: 'top' \| 'bottom', params?) => Geom3` | Panel half. Everything above z = `panelThickness` is the second colour. |
-| `wandHolderHardware` | `src/wand-holder/engine.ts:191` | `(params?) => Geom3[]` | Cradles and seam keys laid out for printing. |
-| `wandHolderAssembly` | `src/wand-holder/engine.ts:209` | `(params?) => Record<…, Geom3[]>` | Installed pose, for previews and fit checks. |
+| `WandHolderParams`, `WAND_HOLDER_DEFAULTS`, `CONSTRUCTION` | `src/wand-holder/params.ts:16`, `:51`, `:71` | | Wand count, sizes and title; fixed joint, fit and keyhole dimensions. |
+| `resolveWandHolder` | `src/wand-holder/params.ts:136` | `(params?) => ResolvedWandHolder` | Derived landmarks; throws when wands, cradles or title would not fit. |
+| `wandHolderPanel` | `src/wand-holder/engine.ts:253` | `(half: 'top' \| 'bottom', params?) => Geom3` | Panel half. Everything above z = `panelThickness` is the second colour. |
+| `wandHolderHardware` | `src/wand-holder/engine.ts:264` | `(params?) => Geom3[]` | Cradles and seam keys laid out for printing. |
+| `wandCradle`, `seamKey` | `src/wand-holder/engine.ts:128`, `:183` | `(kind: 'shaft' \| 'handle', params?) => Geom3`, `() => Geom3` | One latching cradle; one snap-in seam key. |
+| `wandHolderFitTest` | `src/wand-holder/engine.ts:289` | `(params?) => Geom3[]` | Small sample of every joint, for a test print. |
+| `wandHolderAssembly` | `src/wand-holder/engine.ts:310` | `(params?) => Record<…, Geom3[]>` | Installed pose, for previews and fit checks. |
 
 ---
 
