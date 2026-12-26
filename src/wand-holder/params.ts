@@ -13,14 +13,6 @@ import { outlinedText } from '../text/index.js';
 
 const { measureAggregateBoundingBox } = modeling.measurements;
 
-/** A cradle's round seat. */
-export interface CradleSeat {
-  /** Inside diameter: the thickest wand it takes. Thinner ones rest at its bottom. */
-  readonly diameter: number;
-  /** Typical wand diameter here; one of this size lies exactly on the row's centre line. */
-  readonly wandDiameter: number;
-}
-
 export interface WandHolderParams {
   /** Wands, one per row. */
   readonly wandCount?: number;
@@ -28,17 +20,22 @@ export interface WandHolderParams {
   readonly rowPitch?: number;
   /** Height of the lowest wand's centre. */
   readonly firstRowY?: number;
-  /** Widest handle, across its widest direction, that must clear its neighbours and the panel. */
+  /** Widest part of any handle, beside the cradle; it must clear its neighbours and the panel. */
   readonly maxHandleDiameter?: number;
   /**
-   * Centre-to-centre distance between a row's two cradles: a narrow one for the shaft on the
-   * left and a wide one for the handle on the right. A wand whose handle rests on its middle
-   * in the wide cradle cannot tip: the shaft's weight keeps the balance point between the two.
+   * Centre-to-centre distance between a row's two cradles, shaft on the left and handle on
+   * the right. A wand resting on the middle of its handle cannot tip: the shaft's weight
+   * keeps the balance point between the two.
    */
   readonly cradleSpacing?: number;
-  /** The narrow and wide cradles' seats. */
-  readonly shaftSeat?: CradleSeat;
-  readonly handleSeat?: CradleSeat;
+  /** Inside diameter of every cradle's round seat; thinner wands rest at its bottom. */
+  readonly seatDiameter?: number;
+  /**
+   * Typical wand diameters where the two cradles hold it. The shaft's cradle sits higher by
+   * half the difference, so a tapered wand lies level.
+   */
+  readonly shaftDiameter?: number;
+  readonly gripDiameter?: number;
   /** Panel front face to seat centre. */
   readonly standoff?: number;
   readonly panelWidth?: number;
@@ -52,14 +49,15 @@ export interface WandHolderParams {
 
 export const WAND_HOLDER_DEFAULTS = {
   wandCount: 4,
-  rowPitch: 48,
+  rowPitch: 42,
   firstRowY: 34,
   // The widest measured handle is an irregular snake, about 40 x 25 mm.
   maxHandleDiameter: 40,
   cradleSpacing: 190,
-  shaftSeat: { diameter: 14, wandDiameter: 8 },
-  handleSeat: { diameter: 44, wandDiameter: 24 },
-  standoff: 27,
+  seatDiameter: 20,
+  shaftDiameter: 8,
+  gripDiameter: 16,
+  standoff: 22,
   panelWidth: 230,
   panelThickness: 6,
   reliefHeight: 1,
@@ -93,6 +91,8 @@ export interface ResolvedWandHolder extends Required<WandHolderParams> {
   readonly arch: GothicArch;
   /** Wand centre heights, bottom to top. */
   readonly rowYs: readonly number[];
+  /** Seat centres of every cradle, two per row. */
+  readonly cradleSites: readonly (readonly [x: number, y: number])[];
   readonly seamY: number;
   readonly titleBaselineY: number;
   /** Title glyphs, baseline at y = 0. */
@@ -101,14 +101,9 @@ export interface ResolvedWandHolder extends Required<WandHolderParams> {
   readonly windows: readonly GothicArch[];
 }
 
-/** Heights of a cradle's parts relative to the row's centre line. */
-export function cradleHeights(seat: CradleSeat): { seatCentre: number; bottom: number; top: number } {
-  const seatCentre = (seat.diameter - seat.wandDiameter) / 2;
-  return {
-    seatCentre,
-    bottom: -(seat.wandDiameter / 2 + CONSTRUCTION.cradle.wall),
-    top: seatCentre + CONSTRUCTION.cradle.lipAbove,
-  };
+/** Bottom and top of the part of a cradle that passes through the panel, from its seat centre. */
+export function cradleSpan(seatDiameter: number): { bottom: number; top: number } {
+  return { bottom: -(seatDiameter / 2 + CONSTRUCTION.cradle.wall), top: CONSTRUCTION.cradle.lipAbove };
 }
 
 /** Defaults, derived landmarks and the checks that make a set of params buildable. */
@@ -127,25 +122,31 @@ export function resolveWandHolder(params: WandHolderParams = {}): ResolvedWandHo
     ...[-51, 51].map((centreX) => ({ centreX, halfWidth: 21, baseY: sill, springY: sill + 16, apexY: sill + 50 })),
   ];
   const titleGlyphs = outlinedText({ text: p.title, font: 'imFellEnglishSC', width: p.titleWidth });
-  const resolved = { ...p, arch, rowYs, seamY, titleBaselineY, titleGlyphs, windows };
+  // Seat centre above the row line that puts a wand of the given diameter exactly on it.
+  const seatRise = (wandDiameter: number): number => (p.seatDiameter - wandDiameter) / 2;
+  const cradleSites = rowYs.flatMap((y): [number, number][] => [
+    [-p.cradleSpacing / 2, y + seatRise(p.shaftDiameter)],
+    [p.cradleSpacing / 2, y + seatRise(p.gripDiameter)],
+  ]);
+  const resolved = { ...p, arch, rowYs, cradleSites, seamY, titleBaselineY, titleGlyphs, windows };
 
   const { border, cradle, fit, key, keyhole, tracery } = CONSTRUCTION;
   const fail = (message: string): never => { throw new Error(`wand holder: ${message}`); };
   if (!Number.isInteger(p.wandCount) || p.wandCount < 1) fail(`wandCount ${p.wandCount} must be a whole number of at least 1`);
-  for (const [name, seat] of Object.entries({ shaftSeat: p.shaftSeat, handleSeat: p.handleSeat })) {
-    if (!(seat.wandDiameter > 0 && seat.wandDiameter <= seat.diameter)) fail(`${name} wandDiameter ${seat.wandDiameter} must be above 0 and at most its diameter ${seat.diameter}`);
-    const { bottom, top } = cradleHeights(seat);
-    // A cradle's opening behind the panel, plus 4 mm of panel left between rows.
-    const pitch = top - bottom + 2 * (cradle.flangeOverlap + fit) + 4;
-    if (p.rowPitch < pitch) fail(`rowPitch ${p.rowPitch} must be at least ${pitch.toFixed(1)} for the ${name}`);
-    if (p.standoff < seat.diameter / 2 + cradle.wall) fail(`standoff ${p.standoff} is too short for the ${name}`);
-    if (p.firstRowY + bottom - cradle.flangeOverlap < border.inset) fail(`firstRowY ${p.firstRowY} runs the ${name} off the panel`);
-    if (top + cradle.flangeOverlap + fit > CONSTRUCTION.seam.aboveTopRow - 1) fail(`the ${name} runs into the panel seam`);
+  for (const [name, d] of Object.entries({ shaftDiameter: p.shaftDiameter, gripDiameter: p.gripDiameter })) {
+    if (!(d > 0 && d <= p.seatDiameter)) fail(`${name} ${d} must be above 0 and at most seatDiameter ${p.seatDiameter}`);
   }
-  if (p.maxHandleDiameter > p.handleSeat.diameter) fail(`handleSeat ${p.handleSeat.diameter} is narrower than a ${p.maxHandleDiameter} mm handle`);
-  // A handle resting at the seat's bottom, under the cradle of the row above.
-  const handlePitch = p.maxHandleDiameter + cradle.wall + 4;
-  if (p.rowPitch < handlePitch) fail(`rowPitch ${p.rowPitch} leaves under 4 mm above a ${p.maxHandleDiameter} mm handle; use at least ${handlePitch}`);
+  // Openings behind the panel reach this far from a seat centre.
+  const { bottom, top } = cradleSpan(p.seatDiameter);
+  const opening = { bottom: bottom - cradle.flangeOverlap - fit, top: top + cradle.flangeOverlap + fit };
+  const siteYs = cradleSites.map(([, y]) => y);
+  const cradlePitch = opening.top - opening.bottom + 4;
+  if (p.rowPitch < cradlePitch) fail(`rowPitch ${p.rowPitch} must be at least ${cradlePitch.toFixed(1)} to leave 4 mm of panel between cradles`);
+  if (p.rowPitch < p.maxHandleDiameter + 2) fail(`rowPitch ${p.rowPitch} leaves under 2 mm between ${p.maxHandleDiameter} mm handles`);
+  if (Math.min(...siteYs) + opening.bottom < border.inset) fail(`firstRowY ${p.firstRowY} runs a cradle off the panel`);
+  if (Math.max(...siteYs) + opening.top > seamY - 1) fail('the top cradles run into the panel seam');
+  if (p.standoff < p.maxHandleDiameter / 2 + 2) fail(`standoff ${p.standoff} lets a ${p.maxHandleDiameter} mm handle touch the panel`);
+  if (p.standoff < p.seatDiameter / 2 + cradle.wall) fail(`standoff ${p.standoff} is too short for a ${p.seatDiameter} mm seat`);
   const cradleEdge = p.cradleSpacing / 2 + cradle.width / 2 + fit;
   if (cradleEdge > p.panelWidth / 2 - border.inset - border.width - 2) fail(`cradleSpacing ${p.cradleSpacing} runs into the gold border`);
   const minSpacing = 2 * (Math.max(...key.xs) + key.endWidth / 2 + cradle.width / 2 + 2 * fit + 2);
