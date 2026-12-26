@@ -1,0 +1,14 @@
+# Dependencies
+node_modules/
+
+# Generated STL files
+stl/*.stl
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Editor
+.vscode/settings.json.local
+*.swp
+*.swo

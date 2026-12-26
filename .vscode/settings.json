@@ -1,0 +1,9 @@
+{
+  "jscad.export.format": "stl",
+  "files.associations": {
+    "*.jscad": "javascript"
+  },
+  "editor.formatOnSave": true,
+  "3dviewer.hotReload": true,
+  "3dviewer.hotReloadAutomatically": true
+}
