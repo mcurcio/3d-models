@@ -7,7 +7,9 @@ import {
   arc, crescent, fourPointStar, gothicArchBand, gothicArchHalfWidthAt, gothicArchPoints, mirrored, ribbon, scrollPath,
   type Point2,
 } from '../ornament/index.js';
-import { CONSTRUCTION, resolveWandHolder, type ResolvedWandHolder, type WandHolderParams } from './params.js';
+import {
+  CONSTRUCTION, cradleHeights, resolveWandHolder, type CradleSeat, type ResolvedWandHolder, type WandHolderParams,
+} from './params.js';
 
 const { cuboid, cylinder, polygon } = modeling.primitives;
 const { intersect, subtract, union } = modeling.booleans;
@@ -75,26 +77,21 @@ export function wandHolderRelief(params: WandHolderParams = {}): Geom3[] {
 
 // ---------------------------------------------------------------- cradles
 
-/** Cradle heights relative to the wand centre: bottom and top of the part that passes the panel. */
-function cradleSpan(h: ResolvedWandHolder): { bottom: number; top: number } {
-  return { bottom: -(h.seatDiameter / 2 + CONSTRUCTION.cradle.wall), top: CONSTRUCTION.cradle.lipAbove };
-}
-
 /**
- * Side view of a cradle as [z, y], y = 0 at the wand centre: a flange behind the panel, a
+ * Side view of a cradle as [z, y], y = 0 on the row's centre line: a flange behind the panel, a
  * neck through it, and an arm sweeping out to a round seat.
  */
-function cradleProfile(h: ResolvedWandHolder): Point2[] {
+function cradleProfile(h: ResolvedWandHolder, seat: CradleSeat): Point2[] {
   const { wall, flangeThickness, flangeOverlap } = CONSTRUCTION.cradle;
-  const { bottom, top } = cradleSpan(h);
+  const { seatCentre, bottom, top } = cradleHeights(seat);
   const back = CONSTRUCTION.flangeSink;
   const flange = back + flangeThickness;
   const front = h.panelThickness;
   const seatZ = front + h.standoff;
-  const inner = h.seatDiameter / 2;
+  const inner = seat.diameter / 2;
   const outer = inner + wall;
   const armStart = (-150 * Math.PI) / 180;
-  const arm = arc(seatZ, 0, outer, armStart, 0, 28);
+  const arm = arc(seatZ, seatCentre, outer, armStart, 0, 28);
   const joint = arm[0]!;
   const elbow: Point2 = [front + 0.35 * (joint[0] - front), joint[1] + 1];
   const sweep = Array.from({ length: 12 }, (_, i): Point2 => {
@@ -107,19 +104,23 @@ function cradleProfile(h: ResolvedWandHolder): Point2[] {
   const lip = Array.from({ length: 11 }, (_, i): Point2 => {
     const a = (Math.PI * i) / 10;
     return [lipCentre[0] + (wall / 2) * Math.cos(a), lipCentre[1] + (wall / 2) * Math.sin(a)];
-  }).filter(([, y]) => y > 0);
+  }).filter(([, y]) => y > seatCentre);
   return [
     [back, bottom - flangeOverlap], [flange, bottom - flangeOverlap], [flange, bottom],
     ...sweep, ...arm, ...lip,
-    ...arc(seatZ, 0, inner, 0, -Math.PI, 28),
+    ...arc(seatZ, seatCentre, inner, 0, -Math.PI, 28),
     [seatZ - inner, top], [flange, top],
     [flange, top + flangeOverlap], [back, top + flangeOverlap],
   ];
 }
 
+/** Which of a row's two cradles: the narrow one under the shaft or the wide one under the handle. */
+export type CradleKind = 'shaftSeat' | 'handleSeat';
+
 /** One cradle lying on its side, as printed: layers run along the arm, so it cannot snap at a layer line. */
-export function wandCradle(params: WandHolderParams = {}): Geom3 {
-  return prism(cradleProfile(resolveWandHolder(params)), 0, CONSTRUCTION.cradle.width);
+export function wandCradle(kind: CradleKind, params: WandHolderParams = {}): Geom3 {
+  const h = resolveWandHolder(params);
+  return prism(cradleProfile(h, h[kind]), 0, CONSTRUCTION.cradle.width);
 }
 
 /** One cradle in its installed pose, centred on x with its wand centre at height y. */
@@ -128,18 +129,25 @@ function placedCradle(cradle: Geom3, x: number, y: number): Geom3 {
   return translate([x + CONSTRUCTION.cradle.width / 2, y, 0], rotate([0, -Math.PI / 2, 0], cradle));
 }
 
-const cradlePositions = (h: ResolvedWandHolder): Point2[] =>
-  h.rowYs.flatMap((y): Point2[] => [[-h.cradleSpacing / 2, y], [h.cradleSpacing / 2, y]]);
+interface CradleSite { readonly kind: CradleKind; readonly x: number; readonly y: number }
+
+const cradleSites = (h: ResolvedWandHolder): CradleSite[] =>
+  h.rowYs.flatMap((y): CradleSite[] => [
+    { kind: 'shaftSeat', x: -h.cradleSpacing / 2, y },
+    { kind: 'handleSeat', x: h.cradleSpacing / 2, y },
+  ]);
 
 function cradleCutters(h: ResolvedWandHolder): Geom3[] {
   const { cradle, fit, flangeSink } = CONSTRUCTION;
-  const { bottom, top } = cradleSpan(h);
   const half = cradle.width / 2 + fit;
-  return cradlePositions(h).map(([x, y]) => union(
-    box(x - half, x + half, y + bottom - fit, y + top + fit, -OVER, h.panelThickness + OVER),
-    box(x - half, x + half, y + bottom - cradle.flangeOverlap - fit, y + top + cradle.flangeOverlap + fit,
-      -OVER, flangeSink + cradle.flangeThickness),
-  ));
+  return cradleSites(h).map(({ kind, x, y }) => {
+    const { bottom, top } = cradleHeights(h[kind]);
+    return union(
+      box(x - half, x + half, y + bottom - fit, y + top + fit, -OVER, h.panelThickness + OVER),
+      box(x - half, x + half, y + bottom - cradle.flangeOverlap - fit, y + top + cradle.flangeOverlap + fit,
+        -OVER, flangeSink + cradle.flangeThickness),
+    );
+  });
 }
 
 // ---------------------------------------------------------------- seam keys and wall fixing
@@ -193,28 +201,33 @@ export function wandHolderPanel(half: PanelHalf, params: WandHolderParams = {}):
   return union(plain, ...relief);
 }
 
-/** Every loose part, laid out flat for one print: two cradles per wand and the seam keys. */
+/** Every loose part, laid out flat for one print: a row of each cradle kind, then the seam keys. */
 export function wandHolderHardware(params: WandHolderParams = {}): Geom3[] {
   const h = resolveWandHolder(params);
-  const cradle = wandCradle(params);
-  const pitchX = h.panelThickness + h.standoff + h.seatDiameter / 2 + CONSTRUCTION.cradle.wall + 6;
-  const { bottom, top } = cradleSpan(h);
-  const pitchY = top - bottom + 2 * CONSTRUCTION.cradle.flangeOverlap + 6;
-  const cradles = cradlePositions(h).map((_, i) =>
-    translate([(i % 4) * pitchX, -Math.floor(i / 4) * pitchY, 0], cradle));
-  const keyY = top + CONSTRUCTION.cradle.flangeOverlap + CONSTRUCTION.key.halfLength + 6;
-  const keys = CONSTRUCTION.key.xs.map((_, i) => translate([12 + i * 24, keyY, 0], seamKey()));
+  const { wall, flangeOverlap } = CONSTRUCTION.cradle;
+  const gap = 6;
+  let y = 0;
+  const cradles = (['handleSeat', 'shaftSeat'] as const).flatMap((kind) => {
+    const { bottom, top } = cradleHeights(h[kind]);
+    const pitch = h.panelThickness + h.standoff + h[kind].diameter / 2 + wall + gap;
+    y -= top + flangeOverlap;
+    const part = translate([0, y, 0], wandCradle(kind, params));
+    y += bottom - flangeOverlap - gap;
+    return h.rowYs.map((_, i) => translate([i * pitch, 0, 0], part));
+  });
+  const { xs, halfLength, endWidth } = CONSTRUCTION.key;
+  const keys = xs.map((_, i) => translate([endWidth / 2 + i * (endWidth + gap), y - halfLength, 0], seamKey()));
   return [...cradles, ...keys];
 }
 
 /** The parts in their installed pose, by name; for previews and fit checks, not for printing. */
 export function wandHolderAssembly(params: WandHolderParams = {}): Record<'top' | 'bottom' | 'cradles' | 'keys', Geom3[]> {
   const h = resolveWandHolder(params);
-  const cradle = wandCradle(params);
+  const cradles = { shaftSeat: wandCradle('shaftSeat', params), handleSeat: wandCradle('handleSeat', params) };
   return {
     top: [wandHolderPanel('top', params)],
     bottom: [wandHolderPanel('bottom', params)],
-    cradles: cradlePositions(h).map(([x, y]) => placedCradle(cradle, x, y)),
+    cradles: cradleSites(h).map(({ kind, x, y }) => placedCradle(cradles[kind], x, y)),
     keys: CONSTRUCTION.key.xs.map((x) => translate([x, h.seamY, CONSTRUCTION.flangeSink], seamKey())),
   };
 }
