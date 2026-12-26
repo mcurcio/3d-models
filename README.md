@@ -39,6 +39,9 @@ src/
   geometry/    anchors (plus positioning/features, being redesigned)
   units/       mm / inches / pct helpers and Bounds
   hardware/    SKÅDIS hooks (plus generic screws, being redesigned)
+  text/        filled lettering from font files
+  ornament/    gothic arches, stars, scrollwork outlines
+  wand-holder/ gothic wall-mounted wand holder
   patterns/    repeat patterns (being redesigned)
   index.ts     barrel re-export; not built
 scripts/       build.ts, inspect-stl.mjs, render-stl-preview.mjs, check-scad.js

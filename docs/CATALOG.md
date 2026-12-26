@@ -13,6 +13,7 @@ Contents: [French cleat engine](#french-cleat-engine-srccleat) ·
 [Bespoke model blocks](#bespoke-model-blocks-srcmodels) ·
 [Core classes](#core-classes-srccore) · [Anchors](#anchors-srcgeometryanchorsts) ·
 [Units](#units-srcunits) · [SKÅDIS](#skådis-srchardwareskadists) ·
+[Text and ornament](#text-srctext-and-ornament-srcornament) · [Gothic wand holder](#gothic-wand-holder-srcwand-holder) ·
 [Composition examples](#composition-examples) ·
 [Being redesigned — do not use yet](#being-redesigned--do-not-use-yet)
 
@@ -343,6 +344,38 @@ IKEA SKÅDIS pegboard hooks (40 mm grid, 5 × 15 mm holes).
 | `Skadis` | 320 | `{ hook, mountForFace, distribute, … }` | Factories (`twoHookMount`, `distributedMount`, `positions`, `twoHookPositions` are deprecated). |
 | `withSkadisMounting` | 391 | `(model: AnchoredModel, { face?, hookConfig?, minEdgeDistance? }) => Composite` | Model + hooks on one face. |
 | `skadisPositions`, `skadisTwoHookPositions` | 201, 217 | | Deprecated; use `distributeSkadisHooks`. |
+
+---
+
+## Text (`src/text/`) and ornament (`src/ornament/`)
+
+2D shapes for raised or engraved detail. Each is one closed outline built without 2D
+booleans, so it extrudes cleanly; sink the extrusion a little (0.4 mm) into the part it
+sits on so the two fuse.
+
+| Symbol | Where | Signature | Purpose |
+|--------|-------|-----------|---------|
+| `outlinedText` | `src/text/outlined-text.ts:140` | `({ text, font, width, tracking?, tolerance? }) => Geom2[]` | Filled lettering from a real font, one shape per glyph with its holes, scaled to `width`, centred on x = 0, baseline y = 0. |
+| `FONTS` | `src/text/outlined-text.ts:23` | `const` | Available fonts. Add one by installing its `@fontsource/<font>@5` package (v6 dropped the `.woff` files this reads) and adding a key. |
+| `gothicArchPoints`, `gothicArchBand`, `gothicArchHalfWidthAt` | `src/ornament/outlines.ts:37`, `:65`, `:52` | `(arch: GothicArch, inset?, …)` | Pointed arch outline, a parallel line inside it, and its half width at a height. |
+| `fourPointStar`, `crescent` | `src/ornament/outlines.ts:72`, `:83` | `(centre, radius, …) => Geom2` | Star and moon. |
+| `scrollPath`, `mirrored`, `ribbon` | `src/ornament/outlines.ts:119`, `:135`, `:96` | path builders; `ribbon(path, width) => Geom2` | Spiral scrollwork: build a centreline, then give it width. The path must not cross itself. |
+
+## Gothic wand holder (`src/wand-holder/`)
+
+Frame: X centred, Y up from the panel's bottom edge, Z out from the wall (0 = back). Parts
+print in that pose. Models: `wand-holder-gothic-top`, `-bottom`, `-hardware`
+and `-fit-test`. Joints hold without glue: tongue and groove plus snap-in keys at the seam, latches on the cradles.
+
+| Symbol | Where | Signature | Purpose |
+|--------|-------|-----------|---------|
+| `WandHolderParams`, `WAND_HOLDER_DEFAULTS`, `CONSTRUCTION` | `src/wand-holder/params.ts:16`, `:51`, `:71` | | Wand count, sizes and title; fixed joint, fit and keyhole dimensions. |
+| `resolveWandHolder` | `src/wand-holder/params.ts:136` | `(params?) => ResolvedWandHolder` | Derived landmarks; throws when wands, cradles or title would not fit. |
+| `wandHolderPanel` | `src/wand-holder/engine.ts:253` | `(half: 'top' \| 'bottom', params?) => Geom3` | Panel half. Everything above z = `panelThickness` is the second colour. |
+| `wandHolderHardware` | `src/wand-holder/engine.ts:264` | `(params?) => Geom3[]` | Cradles and seam keys laid out for printing. |
+| `wandCradle`, `seamKey` | `src/wand-holder/engine.ts:128`, `:183` | `(kind: 'shaft' \| 'handle', params?) => Geom3`, `() => Geom3` | One latching cradle; one snap-in seam key. |
+| `wandHolderFitTest` | `src/wand-holder/engine.ts:289` | `(params?) => Geom3[]` | Small sample of every joint, for a test print. |
+| `wandHolderAssembly` | `src/wand-holder/engine.ts:310` | `(params?) => Record<…, Geom3[]>` | Installed pose, for previews and fit checks. |
 
 ---
 

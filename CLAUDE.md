@@ -40,6 +40,7 @@ counter-clockwise or the extrusion inverts.
 | `rack-ear-under-desk` | Coordinates measured from `assets/Rack_Ear.stl`, all positive; desk flange on top (z 42.8..46.8). |
 | `unifi-pro-max-16-under-desk-mount` | `main` lays both brackets flat from the origin for printing; `…Assembly` is the installed pose. |
 | `doorbell-bracket` | X/Y centred, z 0..6. |
+| `wand-holder-gothic-*` (`src/wand-holder/`) | X centred, Y up from the panel bottom, Z out from the wall (0 = back). Gold relief is everything above z 6. |
 | `AnchoredModel` / SKÅDIS (`src/core`, `src/geometry/anchors.ts`, `src/hardware/skadis.ts`) | Centred on origin; X left/right, Y bottom/top, Z back/front. |
 
 ## Adding a French cleat variant
