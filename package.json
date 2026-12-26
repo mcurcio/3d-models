@@ -7,6 +7,7 @@
     "build": "tsx scripts/build.ts",
     "build:model": "tsx scripts/build.ts",
     "inspect:stl": "node scripts/inspect-stl.mjs",
+    "check:clearance": "node scripts/check-clearance.mjs",
     "render:stl-preview": "node scripts/render-stl-preview.mjs",
     "check:scad": "node scripts/check-scad.js",
     "watch": "tsx watch scripts/build.ts",
