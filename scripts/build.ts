@@ -13,7 +13,7 @@
 import { writeFileSync, mkdirSync, readdirSync } from 'fs';
 import { resolve, dirname, basename, extname } from 'path';
 import { fileURLToPath } from 'url';
-import { serialize } from '@jscad/stl-serializer';
+import { meshHealth, toBinaryStl, watertightMesh } from './watertight.js';
 import type { Geom3 } from '@jscad/modeling/src/geometries/geom3';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -45,17 +45,19 @@ async function buildModel(modelFile: string): Promise<void> {
   // Ensure stl directory exists
   mkdirSync(dirname(outputPath), { recursive: true });
 
-  // Serialize to STL (binary option expects string 'true')
-  const stlData = serialize({ binary: 'true' }, geometry);
+  // Closed (watertight) mesh: slicers reject the hairline cracks JSCAD's CSG leaves.
+  const mesh = watertightMesh(geometry);
+  const health = meshHealth(mesh);
+  const stl = toBinaryStl(mesh);
+  writeFileSync(outputPath, stl);
 
-  // Concatenate ArrayBuffers into a single Buffer
-  const buffers = stlData.map((buf: ArrayBuffer) => Buffer.from(buf));
-  const combinedBuffer = Buffer.concat(buffers);
-
-  // Write STL file
-  writeFileSync(outputPath, combinedBuffer);
-
-  console.log(`✅ Generated: stl/${outputName}.stl (${combinedBuffer.length} bytes)`);
+  console.log(`✅ Generated: stl/${outputName}.stl (${stl.length} bytes, ${mesh.triangles.length} triangles)`);
+  if (health.openEdges) {
+    throw new Error(`${outputName}: mesh not closed — ${health.openEdges} open edges`);
+  }
+  if (health.overSharedEdges) {
+    console.warn(`⚠️  ${outputName}: ${health.overSharedEdges} edges shared by more than two faces (non-manifold geometry in the model)`);
+  }
 }
 
 async function buildAll(): Promise<void> {
