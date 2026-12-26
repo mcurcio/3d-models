@@ -6,8 +6,9 @@
  * pair (built assets are one part, per the v1 `previewPair`-off-for-builds rule).
  * Pass `{ previewPair: true }` for the interactive mated-pair view.
  *
- * The five named presets ship as their own model files (french-cleat-<name>.ts)
- * so each yields one STL; the builder fns are re-exported here for convenience.
+ * Every named preset in `VARIANTS` ships as its own model file
+ * (french-cleat-<name>.ts) so each yields one STL — scripts/build.ts fails if one
+ * is missing. The builder fns are re-exported here for convenience.
  * `getParameterDefinitions()` exposes the scalar knobs to the MakerLab viewer
  * (scalars only — structured holes/generators/features stay code-only, same
  * panel↔JSON split as v1). build.ts ignores it.
@@ -21,6 +22,7 @@ export {
   frenchCleatWallStandard, frenchCleatObjectStandard, frenchCleatHeavyShelf,
   frenchCleatPictureFrame, frenchCleatWallStandardPrinted,
   frenchCleatBackVertical8in, frenchCleatFrontAngled4in, frenchCleatSideMount1in,
+  frenchCleatFrameHangerRight, frenchCleatFrameHangerLeft,
   VARIANTS,
 } from '../cleat/index.js';
 

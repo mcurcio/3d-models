@@ -1,6 +1,6 @@
 /**
- * Subtractive hole tools for all 8 `type`s: plain, counterbore, countersink,
- * keyhole, slot, captiveNut, insert, tapped.
+ * Subtractive hole tools for all 9 `type`s: plain, counterbore, countersink,
+ * keyhole, slot, captiveNut, insert, tapped, counterboreCountersink.
  *
  * Each tool is built in the face-local frame (drill axis = local +Z into material
  * from the surface at z = 0), applies holeClearance, overshoots the surface by EPS,
@@ -53,7 +53,7 @@ function req(hole: ResolvedHole, field: keyof ResolvedHole): number {
 }
 
 /**
- * Subtractive tool for a hole (all 8 types). Positions via resolveFacePlacement,
+ * Subtractive tool for a hole (all 9 types). Positions via resolveFacePlacement,
  * builds in the face-local frame, applies the frozen headFace/tilt handling, then
  * orients into world along the inward axis.
  */

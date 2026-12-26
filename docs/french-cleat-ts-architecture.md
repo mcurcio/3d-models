@@ -1,9 +1,17 @@
 # French Cleat — TypeScript + JSCAD-v2 Code Architecture
 
-Status: **frozen interfaces, ready to cut beads.**
-Realizes: the v1 parameter contract (`docs/french-cleat-parametric-design.md`)
-and geometry (`french-cleat.jscad` + `lib/`) from the v1 worktree. This is a
-**port, not a redesign** — the geometry logic, face `(u,v)` rule, 8 hole types,
+Status: **historical — implemented.** This is the design record for the
+v1 → TS port. The code under `src/cleat/` is the source of truth; for the
+current public surface see `docs/CATALOG.md`, and for decisions made during
+implementation see `docs/errata-ts.md`. Sections below were corrected where
+they named things that do not exist in the code (variant names, module list,
+hole-type count); the rest is preserved as written.
+
+Realizes: the v1 parameter contract and geometry (`french-cleat.jscad` + `lib/`,
+both in the separate v1 worktree — not in this repo). This is a
+**port, not a redesign** — the geometry logic, face `(u,v)` rule, 8 hole types
+(a 9th, `counterboreCountersink`, was added later — see
+`docs/design/frame-hanger-design.md`),
 generators, features, and guardrails are FROZEN by the v1 spec. What changes is
 the *packaging*: a browser-single-file JS monolith becomes a decomposed,
 strongly-typed ESM module set under this repo's conventions.
@@ -30,16 +38,20 @@ package. Every file is plain functional TS returning `Geom3` (matching
 | `src/cleat/params.ts` | ALL typed config: interfaces, discriminated unions, the screw table, defaults. Pure types + `const` data, zero geometry imports (roots). | `FrenchCleatParams`, `HoleSpec`, `GeneratorSpec`, `FeatureSpec`, `ScrewOverride`, `ResolvedConfig`, `ResolvedHole`, `ScrewGeom`, `Face`, `Units`, `HoleType`, `ScrewSpecName`, `Vec3`, `SCREW_SPECS`, `DEFAULTS` |
 | `src/cleat/config.ts` | param → resolved: coerce, screw presets, `0=auto` sentinels, Y landmarks, `mateClearance` bevel-drop, per-hole screw resolution. | `resolveConfig`, `resolveScrewSpec`, `resolveHoleScrew` |
 | `src/cleat/faces.ts` | the 7-face `(u,v)` rule + silhouette authority + the world-orient helper. | `faceExtent`, `resolveFacePlacement`, `faceThroughSpan`, `bevelYAt`, `pointOnStock`, `orientTool` |
-| `src/cleat/body.ts` | `buildCleatBody` — trapezoid, plate step, overhang, returnLip, hookTip chamfer. Imports `bevelYAt` from `faces.ts` so silhouette has ONE authority (E6). | `buildCleatBody` |
-| `src/cleat/holes.ts` | `buildHoleTool` for all 8 types + frozen compound-tilt order + `headFace` reflection. | `buildHoleTool` |
+| `src/cleat/csg.ts` | low-layer CSG helpers shared by body/holes/features (errata TS-4). | `EPS`, `Pt2`, `extrudeSection` |
+| `src/cleat/spacing.ts` | shared auto-spacing math for generators/features (errata TS-4). | `autoFracs` |
+| `src/cleat/body.ts` | `buildCleatBody` — trapezoid, plate step, overhang, returnLip, hookTip chamfer. Built to MATCH `bevelYAt` in `faces.ts` (the single silhouette authority, E6); it does not import it. | `buildCleatBody` |
+| `src/cleat/pocket.ts` | pure axial math for the angled toe-screw `counterboreCountersink` hole, shared by `holes.ts` and `guardrails.ts`, plus the backward angle solver. | `POCKET_DEFAULTS`, `pocketAxialPath`, `pocketSeatDepth`, `pocketExitPoint`, `solveToeScrewAngle`, … |
+| `src/cleat/holes.ts` | `buildHoleTool` for all 9 types + frozen compound-tilt order + `headFace` reflection. | `buildHoleTool` |
 | `src/cleat/generators.ts` | additive schedule: panel-scalar generators → `profileJson`-equivalent typed `generators[]` → explicit `holes[]`. | `expandGenerator`, `buildSchedule` |
 | `src/cleat/guardrails.ts` | `assertHard` (throw), `warnSoft` (console.warn), `clampHoleTilts` (per-face thin-wall). | `assertHard`, `warnSoft`, `clampHoleTilts`, `faceTiltBounds` |
 | `src/cleat/features.ts` | endStop / alignment / restLip → `{add, cut}`; panel-scalar endStop synthesis. | `buildFeature`, `buildFeatureList` |
 | `src/cleat/assembly.ts` | `buildCleat` compose + `previewPair` + `arrayStrip`. | `buildCleat`, `previewPair`, `arrayStrip` |
 | `src/cleat/engine.ts` | `frenchCleat(params)` — the frozen orchestration order (§3.8). | `frenchCleat` |
-| `src/cleat/variants.ts` | named presets (wall / object / heavy-shelf / picture-frame / printed) as `Partial<FrenchCleatParams>` + builder fns. | `VARIANTS`, `wallStandard`, `objectStandard`, `heavyShelf`, `pictureFrame`, `wallStandardPrinted` |
+| `src/cleat/variants.ts` | named presets as `Partial<FrenchCleatParams>` constants (`WALL_STANDARD`, …) + `frenchCleat<Name>` builder fns + `VARIANTS` (name → builder). | `VARIANTS`, `frenchCleatWallStandard`, `frenchCleatObjectStandard`, `frenchCleatHeavyShelf`, `frenchCleatPictureFrame`, `frenchCleatWallStandardPrinted`, `frenchCleatBackVertical8in`, `frenchCleatFrontAngled4in`, `frenchCleatSideMount1in`, `frenchCleatFrameHangerRight`, `frenchCleatFrameHangerLeft` |
 | `src/cleat/index.ts` | barrel re-export of the public surface. | (re-exports) |
-| `src/models/french-cleat.ts` | model entry: `main`, `default`, optional `getParameterDefinitions`, and re-export of variant fns for per-asset wrappers. | `main`, `default`, `getParameterDefinitions` |
+| `src/models/french-cleat.ts` | model entry: `main`, `default`, optional `getParameterDefinitions`, and re-export of the variant builders. | `main`, `default`, `getParameterDefinitions` |
+| `src/models/french-cleat-<name>.ts` | one thin wrapper per `VARIANTS` key (one STL each); `scripts/build.ts` fails if a key has no wrapper. | `main`, `default` |
 
 **Files to MODIFY:** none of the existing framework files are edited. `params.ts`
 carries the M3–M6/#6–#10 screw table cleat-local (see §4 — deliberately NOT
@@ -98,7 +110,11 @@ export interface ScrewOverride {
 }
 ```
 
-### 2.2 `HoleSpec` — discriminated union over the 8 types (frozen)
+### 2.2 `HoleSpec` — discriminated union over the hole types
+
+As designed (8 types). The implemented union in `src/cleat/params.ts` adds a
+9th arm, `counterboreCountersink` (optional `screwLen` / `protrusion` /
+`minDrill`), for the frame-hanger toe screw.
 
 ```ts
 interface HoleCommon extends ScrewOverride {
@@ -235,30 +251,34 @@ export const SCREW_SPECS: Record<Exclude<ScrewSpecName, 'custom'>, ScrewGeom> = 
 };
 ```
 
-### 2.8 Named variants — exported functions
+### 2.8 Named variants — exported functions (as implemented)
+
+Each preset is a `Partial<FrenchCleatParams>` constant; each builder spreads it
+under the caller's overrides; `VARIANTS` maps the profile name to the BUILDER
+(not to the params):
 
 ```ts
-export const VARIANTS: Record<string, Partial<FrenchCleatParams>> = {
-  'wall-standard':         { holesPerRail: 3 },
-  'object-standard':       { holesPerRail: 3, verticalHoles: true },
-  'heavy-shelf':           { cleatThickness: 18, screwSpec: 'M6' },
-  'picture-frame':         { length: 60, screwSpec: 'M3' },
-  'wall-standard-printed': { mateClearance: 0.2 },
-};
+export const WALL_STANDARD: Partial<FrenchCleatParams> = { length: 100, cleatThickness: 14, /* … */ };
+export const HEAVY_SHELF: Partial<FrenchCleatParams> = { ...WALL_STANDARD, cleatThickness: 18, /* … */ };
 
-export function wallStandard(overrides?: Partial<FrenchCleatParams>): Geom3 { /* frenchCleat({...VARIANTS['wall-standard'], ...overrides}) */ }
-export function objectStandard(overrides?: Partial<FrenchCleatParams>): Geom3 { /* ... */ }
-export function heavyShelf(overrides?: Partial<FrenchCleatParams>): Geom3 { /* ... */ }
-export function pictureFrame(overrides?: Partial<FrenchCleatParams>): Geom3 { /* ... */ }
-export function wallStandardPrinted(overrides?: Partial<FrenchCleatParams>): Geom3 { /* ... */ }
+export function frenchCleatWallStandard(overrides?: Partial<FrenchCleatParams>): Geom3 {
+  return frenchCleat({ ...WALL_STANDARD, ...overrides });
+}
+
+export const VARIANTS: Record<string, (overrides?: Partial<FrenchCleatParams>) => Geom3> = {
+  'wall-standard': frenchCleatWallStandard,
+  // … object-standard, heavy-shelf, picture-frame, wall-standard-printed,
+  //   back-vertical-8in, front-angled-4in, side-mount-1in,
+  //   frame-hanger-right, frame-hanger-left
+};
 ```
 
 `extends` composition is replaced by TS object spread; `_comment` keys are
-replaced by ordinary code comments. **Per-variant STL assets** (optional
-follow-up, framework-idiomatic): a thin `src/models/french-cleat-<variant>.ts`
-per variant, each `export const main = () => heavyShelf();` — auto-discovered by
-`build.ts`, one file = one asset. Do NOT teach `build.ts` to enumerate exported
-functions; keep one-model-per-file.
+replaced by ordinary code comments. **Per-variant STL assets:** every `VARIANTS`
+key `<name>` has a thin `src/models/french-cleat-<name>.ts`
+(`export const main = (): Geom3 => frenchCleatHeavyShelf();`) — auto-discovered
+by `build.ts`, one file = one asset; `build.ts` fails a full build if a key has
+no wrapper. `build.ts` does NOT enumerate exported functions.
 
 ### 2.9 `getParameterDefinitions()` for the viewer
 
@@ -430,7 +450,7 @@ export function frenchCleat(params: FrenchCleatParams): Geom3;
 export function main(params: FrenchCleatParams = {}): Geom3;   // default: single wall-standard cleat (asset = one part)
 export default main;
 export function getParameterDefinitions(): ParameterDefinition[];  // optional, scalars only
-export { wallStandard, objectStandard, heavyShelf, pictureFrame, wallStandardPrinted } from '../cleat/variants.js';
+export { frenchCleatWallStandard, /* … every frenchCleat<Name> builder … */, VARIANTS } from '../cleat/index.js';
 ```
 
 `main` defaults to a **single** cleat (a built STL asset is one part, per the v1
@@ -506,7 +526,7 @@ Layer 1:
 
 Layer 2:
   B4  body.ts       (buildCleatBody)                                        [B2,B3]
-  B5  holes.ts      (buildHoleTool — all 8 types + tilt/headFace)           [B2,B3]
+  B5  holes.ts      (buildHoleTool — all 8 types + tilt/headFace; 9th added later) [B2,B3]
   B6  generators.ts (expandGenerator, buildSchedule — additive)            [B2,B3]
   B7  guardrails.ts (assertHard, warnSoft, clampHoleTilts)                 [B2,B3]
   B8  features.ts   (buildFeature, buildFeatureList)                        [B2,B3]
@@ -549,7 +569,7 @@ variants, getParameterDefinitions.
 npm run typecheck                                             # tsc --noEmit
 
 # build the tracer/model STL  → stl/french-cleat.stl
-npm run build:model -- --model=src/models/french-cleat.ts
+npm run build -- src/models/french-cleat.ts
 
 # raster previews (iso/front/right/top PNGs) → previews/french-cleat-*.png
 node scripts/render-stl-preview.mjs stl/french-cleat.stl
@@ -609,8 +629,8 @@ of scope; this repo's `build.ts` emits STL only.)
 
 6. **Minor:** `colorize` floats 0..1 vs v1 0..255; `main({})` is the only entry
    `build.ts` calls, so a variant with a guardrail-tripping preset won't be
-   caught unless a per-variant model file exists (add them if variants ship as
-   assets); previewPair only faithfully shows rotation-symmetric features (v1
+   caught unless a per-variant model file exists (resolved: every `VARIANTS`
+   key ships a wrapper and `build.ts` enforces it); previewPair only faithfully shows rotation-symmetric features (v1
    S6, carried).
 
 **Review focus, priority order:** holes.ts (tilt/radians/mat4/cone) → body.ts

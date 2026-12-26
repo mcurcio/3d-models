@@ -1,8 +1,10 @@
 # Dependencies
 node_modules/
 
-# Generated STL files
+# Generated outputs
 stl/*.stl
+dist/
+previews/
 
 # OS files
 .DS_Store

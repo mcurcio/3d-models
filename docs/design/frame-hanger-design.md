@@ -1,7 +1,9 @@
 # French cleat picture-frame hanger — CODE ARCHITECTURE (frozen)
 
+> **Status: implemented (historical).** Shipped as the `counterboreCountersink` hole type, `src/cleat/pocket.ts`, the `FRAME_HANGER_RIGHT` / `FRAME_HANGER_LEFT` presets in `src/cleat/variants.ts`, and `src/models/french-cleat-frame-hanger-{left,right}.ts`. The code is the source of truth: the shipped presets use `tiltV` ±68°, entry `u` 7.72 mm (right) / L−7.72 (left) and `protrusion` 9.525 mm, not the 60° / u 8 / 22 / default-protrusion values worked through in the design; that change was not logged as an erratum. The TS-port errata log is `docs/errata-ts.md`.
+
 Design authority for the angled toe-screw variant. Interfaces below are **frozen**:
-implementers who hit a wall append to `.claude/errata.md` and STOP; changes come
+implementers who hit a wall append to `docs/errata-ts.md` and STOP; changes come
 back as a design revision, never a local edit.
 
 Scope: a NEW composite hole primitive (`counterboreCountersink`), the pocket-screw
