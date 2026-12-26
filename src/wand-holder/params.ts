@@ -6,7 +6,12 @@
  * Parts print in this pose, back face down.
  */
 
-import { gothicArchHalfWidthAt, type GothicArch } from '../ornament/index.js';
+import modeling from '@jscad/modeling';
+import type { Geom2 } from '@jscad/modeling/src/geometries/geom2';
+import { gothicArchHalfWidthAt, gothicArchPoints, type GothicArch } from '../ornament/index.js';
+import { outlinedText } from '../text/index.js';
+
+const { measureAggregateBoundingBox } = modeling.measurements;
 
 export interface WandHolderParams {
   /** Wands, one per row. */
@@ -61,6 +66,8 @@ export const CONSTRUCTION = {
   flangeSink: 0.3,
   /** Bow-tie keys glued across the back of the seam. */
   key: { xs: [-50, 0, 50], halfLength: 13, endWidth: 14, waist: 8, depth: 3 },
+  /** Window sills above the title's baseline, and the least gap around the title and windows. */
+  tracery: { aboveTitle: 33, clearance: 2 },
   /** Keyholes for a #8 pan-head screw. */
   keyhole: { xs: [-60, 60], aboveSeam: 30, headD: 9.5, shankD: 4.8, skin: 1.8, headDepth: 3, travel: 9 },
 } as const;
@@ -71,6 +78,10 @@ export interface ResolvedWandHolder extends Required<WandHolderParams> {
   readonly rowYs: readonly number[];
   readonly seamY: number;
   readonly titleBaselineY: number;
+  /** Title glyphs, baseline at y = 0. */
+  readonly titleGlyphs: readonly Geom2[];
+  /** The three windows above the title: centre, left, right. */
+  readonly windows: readonly GothicArch[];
 }
 
 /** Defaults, derived landmarks and the checks that make a set of params buildable. */
@@ -82,19 +93,36 @@ export function resolveWandHolder(params: WandHolderParams = {}): ResolvedWandHo
   const arch: GothicArch = {
     centreX: 0, halfWidth: p.panelWidth / 2, baseY: 0, springY, apexY: springY + p.panelWidth * 0.72,
   };
-  const resolved = { ...p, arch, rowYs, seamY, titleBaselineY: seamY + 30 };
+  const titleBaselineY = seamY + 30;
+  const sill = titleBaselineY + CONSTRUCTION.tracery.aboveTitle;
+  const windows: GothicArch[] = [
+    { centreX: 0, halfWidth: 24, baseY: sill, springY: sill + 27, apexY: sill + 72 },
+    ...[-51, 51].map((centreX) => ({ centreX, halfWidth: 21, baseY: sill, springY: sill + 16, apexY: sill + 50 })),
+  ];
+  const titleGlyphs = outlinedText({ text: p.title, font: 'imFellEnglishSC', width: p.titleWidth });
+  const resolved = { ...p, arch, rowYs, seamY, titleBaselineY, titleGlyphs, windows };
 
-  const { border, cradle, fit, keyhole } = CONSTRUCTION;
+  const { border, cradle, fit, key, keyhole, tracery } = CONSTRUCTION;
   const fail = (message: string): never => { throw new Error(`wand holder: ${message}`); };
   if (!Number.isInteger(p.wandCount) || p.wandCount < 1) fail(`wandCount ${p.wandCount} must be a whole number of at least 1`);
   if (p.rowPitch < p.maxHandleDiameter + 4) fail(`rowPitch ${p.rowPitch} leaves under 4 mm between ${p.maxHandleDiameter} mm handles`);
+  // A cradle's opening behind the panel, plus 4 mm of panel left between rows.
+  const cradlePitch = p.seatDiameter / 2 + cradle.wall + cradle.lipAbove + 2 * (cradle.flangeOverlap + fit) + 4;
+  if (p.rowPitch < cradlePitch) fail(`rowPitch ${p.rowPitch} must be at least ${cradlePitch.toFixed(1)} for a ${p.seatDiameter} mm seat`);
   if (p.standoff < p.maxHandleDiameter / 2 + 2) fail(`standoff ${p.standoff} lets a ${p.maxHandleDiameter} mm handle touch the panel`);
   if (p.standoff < p.seatDiameter / 2 + cradle.wall) fail(`standoff ${p.standoff} is too short for a ${p.seatDiameter} mm seat`);
   if (p.firstRowY < p.seatDiameter / 2 + cradle.wall + cradle.flangeOverlap + border.inset) fail(`firstRowY ${p.firstRowY} runs the cradle off the panel`);
   const cradleEdge = p.cradleSpacing / 2 + cradle.width / 2 + fit;
   if (cradleEdge > p.panelWidth / 2 - border.inset - border.width - 2) fail(`cradleSpacing ${p.cradleSpacing} runs into the gold border`);
+  const minSpacing = 2 * (Math.max(...key.xs) + key.endWidth / 2 + cradle.width / 2 + 2 * fit + 2);
+  if (p.cradleSpacing < minSpacing) fail(`cradleSpacing ${p.cradleSpacing} must be at least ${minSpacing.toFixed(1)} to clear the seam keys`);
   if (p.panelThickness < keyhole.skin + keyhole.headDepth + 1) fail(`panelThickness ${p.panelThickness} is too thin for the screw keyholes`);
-  const titleRoom = gothicArchHalfWidthAt(arch, resolved.titleBaselineY + 0.12 * p.titleWidth, border.inset + border.width) * 2;
-  if (p.titleWidth > titleRoom - 6) fail(`titleWidth ${p.titleWidth} does not fit the ${titleRoom.toFixed(0)} mm inside the border`);
+  const inside = border.inset + border.width + tracery.clearance;
+  const [[, titleBottom], [, titleTop]] = measureAggregateBoundingBox([...titleGlyphs]);
+  if (titleTop > tracery.aboveTitle - tracery.clearance) fail(`title '${p.title}' is ${titleTop.toFixed(0)} mm tall at width ${p.titleWidth} and runs into the windows; reduce titleWidth`);
+  const titleRoom = 2 * Math.min(...[titleBottom, titleTop].map((y) => gothicArchHalfWidthAt(arch, titleBaselineY + y, inside)));
+  if (p.titleWidth > titleRoom) fail(`titleWidth ${p.titleWidth} does not fit the ${titleRoom.toFixed(0)} mm inside the border`);
+  const windowsFit = windows.every((w) => gothicArchPoints(w).every(([x, y]) => Math.abs(x) <= gothicArchHalfWidthAt(arch, y, inside)));
+  if (!windowsFit) fail(`panelWidth ${p.panelWidth} is too narrow for the windows`);
   return resolved;
 }

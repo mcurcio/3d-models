@@ -355,11 +355,11 @@ sits on so the two fuse.
 
 | Symbol | Where | Signature | Purpose |
 |--------|-------|-----------|---------|
-| `outlinedText` | `src/text/outlined-text.ts` | `({ text, font, width, tracking?, tolerance? }) => Geom2[]` | Filled lettering from a real font, one shape per glyph with its holes, scaled to `width`, centred on x = 0, baseline y = 0. |
-| `FONTS` | `src/text/outlined-text.ts` | `const` | Available fonts. Add one by installing its `@fontsource/<font>@5` package (v6 dropped the `.woff` files this reads) and adding a key. |
-| `gothicArchPoints`, `gothicArchBand`, `gothicArchHalfWidthAt` | `src/ornament/outlines.ts` | `(arch: GothicArch, inset?, …)` | Pointed arch outline, a parallel line inside it, and its half width at a height. |
-| `fourPointStar`, `crescent` | `src/ornament/outlines.ts` | `(centre, radius, …) => Geom2` | Star and moon. |
-| `scrollPath`, `mirrored`, `ribbon` | `src/ornament/outlines.ts` | path builders; `ribbon(path, width) => Geom2` | Spiral scrollwork: build a centreline, then give it width. The path must not cross itself. |
+| `outlinedText` | `src/text/outlined-text.ts:140` | `({ text, font, width, tracking?, tolerance? }) => Geom2[]` | Filled lettering from a real font, one shape per glyph with its holes, scaled to `width`, centred on x = 0, baseline y = 0. |
+| `FONTS` | `src/text/outlined-text.ts:23` | `const` | Available fonts. Add one by installing its `@fontsource/<font>@5` package (v6 dropped the `.woff` files this reads) and adding a key. |
+| `gothicArchPoints`, `gothicArchBand`, `gothicArchHalfWidthAt` | `src/ornament/outlines.ts:37`, `:65`, `:52` | `(arch: GothicArch, inset?, …)` | Pointed arch outline, a parallel line inside it, and its half width at a height. |
+| `fourPointStar`, `crescent` | `src/ornament/outlines.ts:72`, `:83` | `(centre, radius, …) => Geom2` | Star and moon. |
+| `scrollPath`, `mirrored`, `ribbon` | `src/ornament/outlines.ts:119`, `:135`, `:96` | path builders; `ribbon(path, width) => Geom2` | Spiral scrollwork: build a centreline, then give it width. The path must not cross itself. |
 
 ## Gothic wand holder (`src/wand-holder/`)
 
@@ -368,11 +368,11 @@ print in that pose. Models: `wand-holder-gothic-top`, `-bottom` and `-hardware`.
 
 | Symbol | Where | Signature | Purpose |
 |--------|-------|-----------|---------|
-| `WandHolderParams`, `WAND_HOLDER_DEFAULTS`, `CONSTRUCTION` | `src/wand-holder/params.ts` | | Wand count, sizes and title; fixed joint, fit and keyhole dimensions. |
-| `resolveWandHolder` | `src/wand-holder/params.ts` | `(params?) => ResolvedWandHolder` | Derived landmarks; throws when wands, cradles or title would not fit. |
-| `wandHolderPanel` | `src/wand-holder/engine.ts` | `(half: 'top' \| 'bottom', params?) => Geom3` | Panel half. Everything above z = `panelThickness` is the second colour. |
-| `wandHolderHardware` | `src/wand-holder/engine.ts` | `(params?) => Geom3[]` | Cradles and seam keys laid out for printing. |
-| `wandHolderAssembly` | `src/wand-holder/engine.ts` | `(params?) => Record<…, Geom3[]>` | Installed pose, for previews and fit checks. |
+| `WandHolderParams`, `WAND_HOLDER_DEFAULTS`, `CONSTRUCTION` | `src/wand-holder/params.ts:16`, `:40`, `:56` | | Wand count, sizes and title; fixed joint, fit and keyhole dimensions. |
+| `resolveWandHolder` | `src/wand-holder/params.ts:88` | `(params?) => ResolvedWandHolder` | Derived landmarks; throws when wands, cradles or title would not fit. |
+| `wandHolderPanel` | `src/wand-holder/engine.ts:183` | `(half: 'top' \| 'bottom', params?) => Geom3` | Panel half. Everything above z = `panelThickness` is the second colour. |
+| `wandHolderHardware` | `src/wand-holder/engine.ts:197` | `(params?) => Geom3[]` | Cradles and seam keys laid out for printing. |
+| `wandHolderAssembly` | `src/wand-holder/engine.ts:211` | `(params?) => Record<…, Geom3[]>` | Installed pose, for previews and fit checks. |
 
 ---
 

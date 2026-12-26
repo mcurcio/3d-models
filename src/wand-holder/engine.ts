@@ -4,10 +4,9 @@ import modeling from '@jscad/modeling';
 import type { Geom2 } from '@jscad/modeling/src/geometries/geom2';
 import type { Geom3 } from '@jscad/modeling/src/geometries/geom3';
 import {
-  crescent, fourPointStar, gothicArchBand, gothicArchHalfWidthAt, gothicArchPoints, mirrored, ribbon, scrollPath,
+  arc, crescent, fourPointStar, gothicArchBand, gothicArchHalfWidthAt, gothicArchPoints, mirrored, ribbon, scrollPath,
   type Point2,
 } from '../ornament/index.js';
-import { outlinedText } from '../text/index.js';
 import { CONSTRUCTION, resolveWandHolder, type ResolvedWandHolder, type WandHolderParams } from './params.js';
 
 const { cuboid, cylinder, polygon } = modeling.primitives;
@@ -32,12 +31,10 @@ const box = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: num
 
 /** Three arched windows, a moon and stars, filling the point of the arch. */
 function traceryShapes(h: ResolvedWandHolder): Geom2[] {
-  const sill = h.titleBaselineY + 33;
-  const centre = { centreX: 0, halfWidth: 24, baseY: sill, springY: sill + 27, apexY: sill + 72 };
-  const side = (x: number) => ({ centreX: x, halfWidth: 21, baseY: sill, springY: sill + 16, apexY: sill + 50 });
+  const sill = h.titleBaselineY + CONSTRUCTION.tracery.aboveTitle;
   const moon: Point2 = [-1, sill + 32];
   return [
-    ...[centre, side(-51), side(51)].map((arch) => gothicArchBand(arch, 0, 1.6)),
+    ...h.windows.map((arch) => gothicArchBand(arch, 0, 1.6)),
     crescent(moon, 12),
     fourPointStar([moon[0] + 8, moon[1]], 5),
     fourPointStar([-51, sill + 20], 8.5),
@@ -70,7 +67,7 @@ export function wandHolderRelief(params: WandHolderParams = {}): Geom3[] {
       [reach, y + seam.trimWidth / 2], [-reach, y + seam.trimWidth / 2],
     ] });
   });
-  const title = outlinedText({ text: h.title, font: 'imFellEnglishSC', width: h.titleWidth })
+  const title = h.titleGlyphs
     .map((glyph) => modeling.transforms.translate([0, h.titleBaselineY], glyph));
   return [gothicArchBand(h.arch, border.inset, border.width), ...trim, ...title, ...scrollShapes(h), ...traceryShapes(h)]
     .map((shape) => translate([0, 0, h.panelThickness - SINK], extrudeLinear({ height: h.reliefHeight + SINK }, shape)));
@@ -96,13 +93,8 @@ function cradleProfile(h: ResolvedWandHolder): Point2[] {
   const seatZ = front + h.standoff;
   const inner = h.seatDiameter / 2;
   const outer = inner + wall;
-  const arc = (r: number, from: number, to: number, steps: number): Point2[] =>
-    Array.from({ length: steps + 1 }, (_, i): Point2 => {
-      const a = from + ((to - from) * i) / steps;
-      return [seatZ + r * Math.cos(a), r * Math.sin(a)];
-    });
   const armStart = (-150 * Math.PI) / 180;
-  const arm = arc(outer, armStart, 0, 28);
+  const arm = arc(seatZ, 0, outer, armStart, 0, 28);
   const joint = arm[0]!;
   const elbow: Point2 = [front + 0.35 * (joint[0] - front), joint[1] + 1];
   const sweep = Array.from({ length: 12 }, (_, i): Point2 => {
@@ -119,7 +111,7 @@ function cradleProfile(h: ResolvedWandHolder): Point2[] {
   return [
     [back, bottom - flangeOverlap], [flange, bottom - flangeOverlap], [flange, bottom],
     ...sweep, ...arm, ...lip,
-    ...arc(inner, 0, -Math.PI, 28),
+    ...arc(seatZ, 0, inner, 0, -Math.PI, 28),
     [seatZ - inner, top], [flange, top],
     [flange, top + flangeOverlap], [back, top + flangeOverlap],
   ];
@@ -206,10 +198,11 @@ export function wandHolderHardware(params: WandHolderParams = {}): Geom3[] {
   const h = resolveWandHolder(params);
   const cradle = wandCradle(params);
   const pitchX = h.panelThickness + h.standoff + h.seatDiameter / 2 + CONSTRUCTION.cradle.wall + 6;
-  const pitchY = 32;
+  const { bottom, top } = cradleSpan(h);
+  const pitchY = top - bottom + 2 * CONSTRUCTION.cradle.flangeOverlap + 6;
   const cradles = cradlePositions(h).map((_, i) =>
     translate([(i % 4) * pitchX, -Math.floor(i / 4) * pitchY, 0], cradle));
-  const keyY = 30;
+  const keyY = top + CONSTRUCTION.cradle.flangeOverlap + CONSTRUCTION.key.halfLength + 6;
   const keys = CONSTRUCTION.key.xs.map((_, i) => translate([12 + i * 24, keyY, 0], seamKey()));
   return [...cradles, ...keys];
 }

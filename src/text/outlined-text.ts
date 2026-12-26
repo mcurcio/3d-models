@@ -139,7 +139,10 @@ function shapeFrom(contours: Point2[][]): Geom2 {
 /** One 2D shape per printed glyph, centred on x = 0 with the baseline at y = 0. */
 export function outlinedText(options: OutlinedTextOptions): Geom2[] {
   const { text, width, tracking = 0, tolerance = 0.03 } = options;
+  if (!(width > 0)) throw new Error(`outlinedText: width ${width} must be positive`);
   const font = loadFont(options.font);
+  const missing = [...text].filter((c) => font.charToGlyphIndex(c) === 0);
+  if (missing.length > 0) throw new Error(`outlinedText: ${options.font} has no glyph for '${missing.join('')}'`);
   const layout = (size: number): opentype.Path[] => font.getPaths(text, 0, 0, size, { letterSpacing: tracking } as opentype.RenderOptions);
   const inkBounds = (paths: opentype.Path[]): [number, number] => {
     const boxes = paths.filter((p) => p.commands.length > 0).map((p) => p.getBoundingBox());

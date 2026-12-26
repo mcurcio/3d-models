@@ -23,7 +23,8 @@ export interface GothicArch {
   readonly apexY: number;
 }
 
-const arc = (cx: number, cy: number, r: number, from: number, to: number, steps: number): Point2[] =>
+/** Points along a circular arc, both ends included; angles in radians. */
+export const arc = (cx: number, cy: number, r: number, from: number, to: number, steps: number): Point2[] =>
   Array.from({ length: steps + 1 }, (_, i): Point2 => {
     const a = from + ((to - from) * i) / steps;
     return [cx + r * Math.cos(a), cy + r * Math.sin(a)];
@@ -37,6 +38,7 @@ export function gothicArchPoints(arch: GothicArch, inset = 0, steps = 40): Point
   const { centreX, halfWidth, baseY, springY, apexY } = arch;
   const rise = apexY - springY;
   if (rise < halfWidth) throw new Error(`gothic arch: rise ${rise} must be at least the half width ${halfWidth}`);
+  if (inset >= halfWidth) throw new Error(`gothic arch: inset ${inset} must be less than the half width ${halfWidth}`);
   const radius = (halfWidth ** 2 + rise ** 2) / (2 * halfWidth);
   const offset = radius - halfWidth;
   const r = radius - inset;
