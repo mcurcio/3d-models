@@ -368,11 +368,11 @@ print in that pose. Models: `wand-holder-gothic-top`, `-bottom` and `-hardware`.
 
 | Symbol | Where | Signature | Purpose |
 |--------|-------|-----------|---------|
-| `WandHolderParams`, `CradleSeat`, `WAND_HOLDER_DEFAULTS`, `CONSTRUCTION` | `src/wand-holder/params.ts:24`, `:17`, `:53`, `:70` | | Wand count, sizes, seats and title; fixed joint, fit and keyhole dimensions. |
-| `resolveWandHolder` | `src/wand-holder/params.ts:112` | `(params?) => ResolvedWandHolder` | Derived landmarks; throws when wands, cradles or title would not fit. |
+| `WandHolderParams`, `CradleSeat`, `WAND_HOLDER_DEFAULTS`, `CONSTRUCTION` | `src/wand-holder/params.ts:24`, `:17`, `:53`, `:71` | | Wand count, sizes, seats and title; fixed joint, fit and keyhole dimensions. |
+| `resolveWandHolder` | `src/wand-holder/params.ts:115` | `(params?) => ResolvedWandHolder` | Derived landmarks; throws when wands, cradles or title would not fit. |
 | `wandHolderPanel` | `src/wand-holder/engine.ts:191` | `(half: 'top' \| 'bottom', params?) => Geom3` | Panel half. Everything above z = `panelThickness` is the second colour. |
 | `wandHolderHardware` | `src/wand-holder/engine.ts:205` | `(params?) => Geom3[]` | Cradles and seam keys laid out for printing. |
-| `wandHolderAssembly` | `src/wand-holder/engine.ts:224` | `(params?) => Record<…, Geom3[]>` | Installed pose, for previews and fit checks. |
+| `wandHolderAssembly` | `src/wand-holder/engine.ts:226` | `(params?) => Record<…, Geom3[]>` | Installed pose, for previews and fit checks. |
 
 ---
 

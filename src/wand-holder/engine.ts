@@ -201,7 +201,7 @@ export function wandHolderPanel(half: PanelHalf, params: WandHolderParams = {}):
   return union(plain, ...relief);
 }
 
-/** Every loose part, laid out flat for one print: a row of each cradle kind, then the seam keys. */
+/** Every loose part, laid out flat for one print: the wide cradles, the narrow ones, then the seam keys. */
 export function wandHolderHardware(params: WandHolderParams = {}): Geom3[] {
   const h = resolveWandHolder(params);
   const { wall, flangeOverlap } = CONSTRUCTION.cradle;
@@ -210,10 +210,12 @@ export function wandHolderHardware(params: WandHolderParams = {}): Geom3[] {
   const cradles = (['handleSeat', 'shaftSeat'] as const).flatMap((kind) => {
     const { bottom, top } = cradleHeights(h[kind]);
     const pitch = h.panelThickness + h.standoff + h[kind].diameter / 2 + wall + gap;
-    y -= top + flangeOverlap;
-    const part = translate([0, y, 0], wandCradle(kind, params));
-    y += bottom - flangeOverlap - gap;
-    return h.rowYs.map((_, i) => translate([i * pitch, 0, 0], part));
+    const perRow = Math.max(1, Math.floor((CONSTRUCTION.plateWidth + gap) / pitch));
+    const rowHeight = top - bottom + 2 * flangeOverlap + gap;
+    const firstY = y - top - flangeOverlap;
+    y -= Math.ceil(h.wandCount / perRow) * rowHeight;
+    const part = wandCradle(kind, params);
+    return h.rowYs.map((_, i) => translate([(i % perRow) * pitch, firstY - Math.floor(i / perRow) * rowHeight, 0], part));
   });
   const { xs, halfLength, endWidth } = CONSTRUCTION.key;
   const keys = xs.map((_, i) => translate([endWidth / 2 + i * (endWidth + gap), y - halfLength, 0], seamKey()));

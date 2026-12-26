@@ -28,7 +28,7 @@ export interface WandHolderParams {
   readonly rowPitch?: number;
   /** Height of the lowest wand's centre. */
   readonly firstRowY?: number;
-  /** Thickest handle that must clear its neighbours and the panel. */
+  /** Widest handle, across its widest direction, that must clear its neighbours and the panel. */
   readonly maxHandleDiameter?: number;
   /**
    * Centre-to-centre distance between a row's two cradles: a narrow one for the shaft on the
@@ -52,13 +52,14 @@ export interface WandHolderParams {
 
 export const WAND_HOLDER_DEFAULTS = {
   wandCount: 4,
-  rowPitch: 42,
+  rowPitch: 48,
   firstRowY: 34,
-  maxHandleDiameter: 32,
+  // The widest measured handle is an irregular snake, about 40 x 25 mm.
+  maxHandleDiameter: 40,
   cradleSpacing: 190,
   shaftSeat: { diameter: 14, wandDiameter: 8 },
-  handleSeat: { diameter: 34, wandDiameter: 24 },
-  standoff: 22,
+  handleSeat: { diameter: 44, wandDiameter: 24 },
+  standoff: 27,
   panelWidth: 230,
   panelThickness: 6,
   reliefHeight: 1,
@@ -68,6 +69,8 @@ export const WAND_HOLDER_DEFAULTS = {
 
 /** Fixed construction dimensions. */
 export const CONSTRUCTION = {
+  /** Widest the loose parts may spread on one print plate. */
+  plateWidth: 240,
   /** Gold border: distance in from the edge, and line width. */
   border: { inset: 7, width: 1.8 },
   /** Seam above the top wand's centre, and the gold lines either side of it. */
