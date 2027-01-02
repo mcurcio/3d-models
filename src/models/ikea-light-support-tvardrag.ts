@@ -13,16 +13,27 @@ type Point2 = [number, number];
 
 /**
  * IKEA TVÄRDRAG wardrobe-light support bracket: a hat channel (opening downward, -Y)
- * with a flat ear on each side, symmetric about its centre line. Base dimensions are
- * measured from ikea-light-support-tvardrag.step (extruded 50 mm), at 3/4 of that
- * length. The STEP's solid 45° shoulders are replaced by thin triangular gussets at
- * each end, running from the top of the wall to the ear's outer edge.
- * The box the bracket clamps is held lengthwise by a rear wall closing the channel
- * (with a cable hole near the bottom, slotted open to the bottom edge so a cable
- * slides in from below) and, at the front, by
- * triangular braces in the channel's top inner corners. The rear wall sits at z = 0,
- * so the part prints standing on it. Each ear has one screw hole, top face to bottom face.
+ * with a flat ear on each side, symmetric about its centre line. The cross-section is
+ * measured from ikea-light-support-tvardrag.step; the length is the 30 mm depth limit.
+ * The STEP's solid 45° shoulders are replaced by thin triangular gussets at each end,
+ * running from the top of the wall to the ear's outer edge.
+ * The box the bracket clamps is held lengthwise by a wall at each end of the channel.
+ * Each wall has an opening that is slotted to the bottom edge, so the bracket lowers over
+ * the installed light: the cable leaves through the rear, the lamp stem through the front.
+ * Each ear has one screw hole, top face to bottom face.
+ *
+ * Model frame: X across, Y up from the mounting face, Z from the rear (0) to the front.
+ * `main` turns the part upside down for printing, so both end walls print upright.
  */
+
+/** Opening through an end wall: a round hole with a slot of the same width below it. */
+export interface EndOpening {
+  /** Hole diameter and slot width. */
+  readonly width: MM;
+  /** Height of the hole's centre above the bottom (mounting) face. */
+  readonly centreHeight: MM;
+}
+
 export interface TvardragSupportDimensions {
   /** Inner channel width, between the side walls. */
   readonly channelWidth: MM;
@@ -36,17 +47,14 @@ export interface TvardragSupportDimensions {
   readonly flangeThickness: MM;
   /** Ear length, from its outer edge to the side wall's outer face. */
   readonly flangeLength: MM;
-  /** Extrusion length. */
+  /** Overall depth, rear face to front face. */
   readonly length: MM;
-  /** Leg length of each triangular inner corner brace (along the wall and along the top). */
-  readonly cornerBraceLeg: MM;
-  /** Thickness, along the length, of the rear wall, every brace and ear gusset. */
-  readonly braceThickness: MM;
-  /** Diameter of the hole through the rear wall. */
-  readonly rearHoleDiameter: MM;
-  /** Height of the rear hole's centre above the bottom (mounting) face; a slot of the
-   *  hole's width runs from there down to the bottom edge. */
-  readonly rearHoleHeight: MM;
+  /** Thickness, along the length, of each end wall and ear gusset. */
+  readonly endThickness: MM;
+  /** Cable opening in the rear wall. */
+  readonly rearOpening: EndOpening;
+  /** Lamp-stem opening in the front wall. */
+  readonly frontOpening: EndOpening;
 }
 
 export const tvardragSupportDimensions: TvardragSupportDimensions = {
@@ -56,11 +64,12 @@ export const tvardragSupportDimensions: TvardragSupportDimensions = {
   topThickness: mm(4),
   flangeThickness: mm(2),
   flangeLength: mm(18),
-  length: mm(37.5),
-  cornerBraceLeg: mm(6),
-  braceThickness: mm(2),
-  rearHoleDiameter: mm(4),
-  rearHoleHeight: mm(4),
+  length: mm(30),
+  endThickness: mm(2),
+  rearOpening: { width: mm(4), centreHeight: mm(4) },
+  // Estimate, not measured: a stem of about 10 mm plus clearance, leaving at mid-height.
+  // The slot clears a stem at any lower height too.
+  frontOpening: { width: mm(12), centreHeight: mm(8.5) },
 };
 
 /** Wood screw through each flange; pan head bears on the flange top (2 mm is too thin to recess a head). */
@@ -136,55 +145,39 @@ export class TvardragLightSupport extends Model3d {
     ];
   }
 
-  /** Front: triangular braces in the channel's top inner corners, counter-clockwise. */
-  private frontBraceProfiles(): Point2[][] {
-    const { leftWallInner, rightWallInner } = this.stations();
-    const ceiling = this.dims.channelHeight;
-    const leg = this.dims.cornerBraceLeg;
-    return [
-      [[leftWallInner, ceiling - leg], [leftWallInner + leg, ceiling], [leftWallInner, ceiling]],
-      [[rightWallInner, ceiling - leg], [rightWallInner, ceiling], [rightWallInner - leg, ceiling]],
-    ];
-  }
-
-  /** Rear: one wall filling the whole channel opening, counter-clockwise. */
-  private rearWallProfile(): Point2[] {
+  /** End wall filling the whole channel opening, counter-clockwise. */
+  private endWallProfile(): Point2[] {
     const { leftWallInner, rightWallInner } = this.stations();
     const ceiling = this.dims.channelHeight;
     return [[leftWallInner, 0], [rightWallInner, 0], [rightWallInner, ceiling], [leftWallInner, ceiling]];
   }
 
-  /** End plates: rear wall and gussets at z = 0, front braces and gussets at the far end. */
+  /** Identical end plates, rear (z = 0) and front: a channel wall and two ear gussets. */
   private endPlates(): Geom3[] {
     const d = this.dims;
-    const plate = (points: Point2[], z: number): Geom3 =>
-      translate([0, 0, z], extrudeLinear({ height: d.braceThickness }, polygon({ points })));
-    const rear = [this.rearWallProfile(), ...this.earGussetProfiles()];
-    const front = [...this.frontBraceProfiles(), ...this.earGussetProfiles()];
-    return [
-      ...rear.map((points) => plate(points, 0)),
-      ...front.map((points) => plate(points, d.length - d.braceThickness)),
-    ];
+    const profiles = [this.endWallProfile(), ...this.earGussetProfiles()];
+    return [0, d.length - d.endThickness].flatMap((z) =>
+      profiles.map((points) =>
+        translate([0, 0, z], extrudeLinear({ height: d.endThickness }, polygon({ points }))),
+      ),
+    );
   }
 
-  /**
-   * Cable hole through the rear wall, centred across the channel, plus a slot of the
-   * same width from the hole down through the bottom edge.
-   */
-  private rearHoleCutter(): Geom3 {
-    const d = this.dims;
-    const { leftWallInner, rightWallInner } = this.stations();
-    const centreX = (leftWallInner + rightWallInner) / 2;
-    // Cutters run twice the wall thickness and below the bottom face, so every face is cut cleanly.
-    const depth = 2 * d.braceThickness;
+  /** Cutter for an opening, centred across the channel, in the end wall starting at `wallZ`. */
+  private openingCutter(opening: EndOpening, wallZ: number): Geom3 {
+    const { endThickness } = this.dims;
+    const { width } = this.stations();
+    // Runs twice the wall thickness and below the bottom face, so every face is cut cleanly.
+    const depth = 2 * endThickness;
+    const centreZ = wallZ + endThickness / 2;
     const hole = translate(
-      [centreX, d.rearHoleHeight, d.braceThickness / 2],
-      cylinder({ radius: d.rearHoleDiameter / 2, height: depth, segments: 32 }),
+      [width / 2, opening.centreHeight, centreZ],
+      cylinder({ radius: opening.width / 2, height: depth, segments: 32 }),
     );
-    const slotHeight = d.rearHoleHeight + d.braceThickness;
+    const slotHeight = opening.centreHeight + endThickness;
     const slot = cuboid({
-      center: [centreX, d.rearHoleHeight - slotHeight / 2, d.braceThickness / 2],
-      size: [d.rearHoleDiameter, slotHeight, depth],
+      center: [width / 2, opening.centreHeight - slotHeight / 2, centreZ],
+      size: [opening.width, slotHeight, depth],
     });
     return union(hole, slot);
   }
@@ -200,14 +193,28 @@ export class TvardragLightSupport extends Model3d {
   }
 
   render(): Geom3 {
-    const channel = extrudeLinear({ height: this.dims.length }, polygon({ points: this.profile() }));
+    const d = this.dims;
+    const channel = extrudeLinear({ height: d.length }, polygon({ points: this.profile() }));
     const body = union(channel, ...this.endPlates());
-    return weldTJunctions(subtract(body, ...this.screwHoleCutters(), this.rearHoleCutter()));
+    return weldTJunctions(
+      subtract(
+        body,
+        ...this.screwHoleCutters(),
+        this.openingCutter(d.rearOpening, 0),
+        this.openingCutter(d.frontOpening, d.length - d.endThickness),
+      ),
+    );
+  }
+
+  /** Print pose: top face on the bed, channel open upwards, in the positive octant. */
+  renderForPrint(): Geom3 {
+    const { top } = this.stations();
+    return translate([0, 0, top], rotateX(-Math.PI / 2, this.render()));
   }
 }
 
 export function main(): Geom3 {
-  return new TvardragLightSupport().render();
+  return new TvardragLightSupport().renderForPrint();
 }
 
 export default main;
