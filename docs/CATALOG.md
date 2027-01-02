@@ -284,6 +284,14 @@ and uses this model as its `main`. It is not in `src/models/`, so it is not buil
 
 `doorbellBracket(): Geom3` (line 78, default export). Centred in X/Y, z 0..6.
 
+### `src/models/ikea-light-support-tvardrag.ts`
+
+| Symbol | Line | Signature | Purpose |
+|--------|------|-----------|---------|
+| `EndOpening` | 30 | interface | Hole in an end wall, slotted to the mounting face: width, centre height. |
+| `tvardragSupportDimensions` | 60 | `const` | Channel, ear, depth and opening sizes. `frontOpening` is an estimate. |
+| `TvardragLightSupport` | 92 | `new (dims?, screw?)` | `render()`: X across, Y up from the mounting face, Z rear to front. `renderForPrint()`: top face on the bed (what `main` builds). |
+
 ### `src/models/skadis-test-plate.ts`
 
 `SkadisTestPlate` (line 24, an `AnchoredModel`; options `width`, `height`,
